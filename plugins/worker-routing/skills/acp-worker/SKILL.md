@@ -45,34 +45,10 @@ On mismatch, stop and reconcile. Omitting `--request` targets the current owner
 and can affect a later turn. Keep the session serialized until the original
 command returns a terminal result and confirmed cleanup. Avoid short polling.
 
-For an approved finite batch, prepare mechanically turns one coordinator-authored order spec
-into per-item order files plus a batch manifest. Declare dependency edges and exact input
-bindings together; a successor never receives an unbound or clipped predecessor excerpt. Run
-the finite list with a batch start handle, read settled results through the bounded compact
-interface, and expand one result or its decision impacts when needed:
-
-```sh
-node "$ENTRY" prepare --config "$CONFIG" --spec "$SPEC" --out "$DIR"
-node "$ENTRY" batch --config "$CONFIG" --manifest "$MANIFEST" --start-handle "$BATCH_HANDLE" --compact
-node "$ENTRY" collect --config "$CONFIG" --batch "$BATCH_ID" --compact
-node "$ENTRY" collect --config "$CONFIG" --batch "$BATCH_ID" --job "$JOB_ID"
-node "$ENTRY" collect --config "$CONFIG" --batch "$BATCH_ID" --impacts "$JOB_ID"
-```
-
-`prepare --out` is optional. Page compact results with `--limit`, `--max-bytes`
-and the returned `--cursor` when needed. `batch --start-handle` publishes this
-batch's identity (batch_id and index location) after the
-initial index exists and before any child launches; a failed handle write aborts before
-launch, and the handle is not a wakeup. `batch --compact` returns a bounded paged terminal
-(the whole response, metadata included, stays within the byte budget); `collect --compact`
-pages and expands the same way, `collect --job` returns one settled result in full and
-`collect --impacts` expands only its bounded decision impacts. A dependency-ready successor
-launches only from validated complete reports and selected present artifacts; failed,
-missing, wrong-identity or unconfirmed predecessors block it. Waiting and blocked are distinct
-from never-started/missing work.
-Plain `batch` and plain `collect` keep their full legacy returns. prepare launches nothing
-(batch admission re-validates every generated job) and every collect read is read-only;
-their guarantees live with the swarm skill's batch reference.
+For an approved finite batch, use the swarm skill and read
+[ACP batch commands](references/batch-commands.md) before preparing orders.
+Bind dependencies to exact inputs, retain the batch start handle and use
+`collect --compact` for progress. Never feed clipped results to a successor.
 
 Choose read or full from the current task's existing authority on EVERY run/continue.
 When product semantics are settled and the task holds write authority, pass `full`
@@ -118,8 +94,6 @@ no submitted/accepted/record/pending ceremony.
 
 ## Read only at the relevant boundary
 
-- Finite approved responsibilities, whether dependent or independent: use the companion
-  swarm skill.
 - Lock conflict, timeout, cancellation, uncertain submission, ROUTE_CHANGED or revoked authorization:
   read [ACP recovery](references/recovery.md) before a recovery action.
 - Explicit statistics, review annotation, pending view or aggregate export:

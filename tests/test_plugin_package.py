@@ -50,6 +50,14 @@ class PluginPackageTests(unittest.TestCase):
                 if name.endswith(".png"):
                     self.assertEqual(payload[:8], b"\x89PNG\r\n\x1a\n")
 
+    def test_skill_entrypoints_fit_the_instruction_budget(self):
+        # Codex 0.179.0 truncated the end of the ACP instructions on explicit
+        # invocation. Budget the whole file here and load examples on demand.
+        for name, payload in package.package_files().items():
+            if name.endswith("/SKILL.md"):
+                with self.subTest(entry=name):
+                    self.assertLessEqual(len(payload), 8192, "Move details to a bundled reference")
+
     def test_compatibility_manifest_tracks_portable_metadata(self):
         compat = self.plugin / package.COMPAT
         compat.write_text("{}")

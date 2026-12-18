@@ -15,7 +15,7 @@ COMPAT = ".codex-plugin/plugin.json"
 SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 REFERENCES = {
     "worker-routing": ("context-boundary", "handoff", "native-tools", "worker-contract", "worker-role"),
-    "acp-worker": ("dispatch", "recovery"),
+    "acp-worker": ("batch-commands", "dispatch", "recovery"),
     "swarm": ("batch",),
 }
 

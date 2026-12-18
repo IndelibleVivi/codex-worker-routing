@@ -42,6 +42,11 @@ python3 integrations/plugin/package_plugin.py
 运行 `node integrations/plugin/render-icons.cjs` 从折耳猫矢量导出两张 PNG，再重新打包。
 构建完成后，目录提交、审核和发布各自有独立的状态。
 
+Codex 0.179.0 在显式调用较长的 `acp-worker` 时曾截断正文末尾的恢复指引。
+仓库测试把每份 `SKILL.md` 的完整 UTF-8 文件控制在 8 KiB 以内，
+[批次命令](../plugins/worker-routing/skills/acp-worker/references/batch-commands.md)按需读取。
+验收时在隔离环境中逐个调用三项技能，核对送入模型的请求是否包含完整正文。
+
 ## Delivery 与 swarm 升级
 
 0.4.2 收口有限批次的消费接口，并保持既有调用兼容。`batch --start-handle FILE` 在初始索引

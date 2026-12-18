@@ -49,6 +49,12 @@ Node.js and a resolvable `sharp` module (0.35.5 for this export). Run
 `node integrations/plugin/render-icons.cjs` to render the two PNGs from the folded-ear
 cat vector, then rebuild. Directory submission, review and publication happen separately.
 
+Codex 0.179.0 truncated the closing recovery instructions when explicitly invoking
+a longer version of `acp-worker`. The repository tests budget 8 KiB for each full
+UTF-8 `SKILL.md` file. [Batch commands](../plugins/worker-routing/skills/acp-worker/references/batch-commands.md)
+load on demand. To check delivery, invoke each skill in an isolated profile and
+verify that the model request contains its complete instruction body.
+
 ## Delivery and swarm upgrade
 
 Version 0.4.2 closes the finite-batch consumption interface while keeping existing calls
