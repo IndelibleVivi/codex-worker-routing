@@ -4,7 +4,7 @@
   "version": "0.4.5",
   "description": "Delegate coding tasks to authorized workers, coordinate dependencies and verify the result against the original request.",
   "author": {
-    "name": "Faye & Cove",
+    "name": "Yifei Fang",
     "url": "https://github.com/IndelibleVivi/codex-worker-routing"
   },
   "homepage": "https://indeliblevivi.github.io/codex-worker-routing/",
@@ -23,7 +23,7 @@
         "displayName": "Worker Routing",
         "shortDescription": "Route and verify coding tasks",
         "longDescription": "Give a coding agent a task that spans several files or needs an independent check. Worker Routing helps the main agent decide what to delegate, define which files a worker may change and check the result against your request. For example, one worker can reproduce and fix a failing import while the main agent checks the patch and test output. Related tasks can wait for specific results from earlier work.\n\nAsk for a plan first or say “work solo” to keep execution with the main agent. Native delegation depends on the tools and permissions in your session. External workers require a separately installed, configured and authorized ACP integration. It can send task details and workspace content to the provider you select, which may charge for usage.",
-        "developerName": "Faye & Cove",
+        "developerName": "Yifei Fang",
         "category": "Developer Tools",
         "capabilities": [
           "Delegate scoped coding tasks",
@@ -49,6 +49,7 @@
         "commerce": false
       },
       "publication": {
+        "countries": [],
         "release_notes": "First directory package. Includes Worker Routing for task handoffs and verification, Swarm for groups of related tasks, and ACP Worker for an optional external worker setup.",
         "translations": {
           "zh-CN": {
