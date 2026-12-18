@@ -18,12 +18,25 @@ entry clues, acceptance conditions and exact authorized scope.
 ## Ordinary work
 
 ```sh
-node ENTRY run --config CONFIG --cwd WORKSPACE --file ORDER --permissions read
-node ENTRY continue --config CONFIG --session UUID --file INCREMENT --permissions full
-node ENTRY status --config CONFIG --session UUID
-node ENTRY cancel --config CONFIG --session UUID
-node ENTRY close --config CONFIG --session UUID
+node "$ENTRY" run --config "$CONFIG" --cwd "$WORKSPACE" --file "$ORDER" --permissions read --start-handle "$RUN_HANDLE"
+node "$ENTRY" continue --config "$CONFIG" --session "$SESSION_ID" --file "$INCREMENT" --permissions full --start-handle "$CONTINUE_HANDLE"
+node "$ENTRY" status --config "$CONFIG" --session "$SESSION_ID"
+node "$ENTRY" cancel --config "$CONFIG" --session "$SESSION_ID" --request "$REQUEST_ID"
+node "$ENTRY" close --config "$CONFIG" --session "$SESSION_ID"
 ```
+
+Use these commands independently. Pick `read` or `full` for each turn under the
+current grant. The `full` example requires write authority. For a long `run` or
+`continue`, give `--start-handle` a fresh private file path per turn. The handle
+records `session_id` and `request_id` after locking, before prompt acknowledgement.
+A write failure warns and execution continues. If the handle is missing or stale,
+preserve uncertainty and check the original invocation. Never replay on that basis.
+
+Use `status` for a suspected stall or before cancellation. Match the handle to
+`session_id` and `active_request.request_id`, then pass both IDs to `cancel`.
+On mismatch, stop and reconcile. Omitting `--request` targets the current owner
+and can affect a later turn. Keep the session serialized until the original
+command returns a terminal result and confirmed cleanup. Avoid short polling.
 
 For an approved finite batch, prepare mechanically turns one coordinator-authored order spec
 into per-item order files plus a batch manifest. Declare dependency edges and exact input
@@ -32,14 +45,16 @@ the finite list with a batch start handle, read settled results through the boun
 interface, and expand one result or its decision impacts when needed:
 
 ```sh
-node ENTRY prepare --config CONFIG --spec SPEC [--out DIR]
-node ENTRY batch --config CONFIG --manifest MANIFEST --start-handle HANDLE --compact
-node ENTRY collect --config CONFIG --batch BATCH_ID --compact [--limit N] [--max-bytes N] [--cursor TOKEN]
-node ENTRY collect --config CONFIG --batch BATCH_ID --job JOB_ID
-node ENTRY collect --config CONFIG --batch BATCH_ID --impacts JOB_ID
+node "$ENTRY" prepare --config "$CONFIG" --spec "$SPEC" --out "$DIR"
+node "$ENTRY" batch --config "$CONFIG" --manifest "$MANIFEST" --start-handle "$BATCH_HANDLE" --compact
+node "$ENTRY" collect --config "$CONFIG" --batch "$BATCH_ID" --compact
+node "$ENTRY" collect --config "$CONFIG" --batch "$BATCH_ID" --job "$JOB_ID"
+node "$ENTRY" collect --config "$CONFIG" --batch "$BATCH_ID" --impacts "$JOB_ID"
 ```
 
-`--start-handle` publishes this batch's identity (batch_id and index location) after the
+`prepare --out` is optional. Page compact results with `--limit`, `--max-bytes`
+and the returned `--cursor` when needed. `batch --start-handle` publishes this
+batch's identity (batch_id and index location) after the
 initial index exists and before any child launches; a failed handle write aborts before
 launch, and the handle is not a wakeup. `batch --compact` returns a bounded paged terminal
 (the whole response, metadata included, stays within the byte budget); `collect --compact`
@@ -53,11 +68,15 @@ Plain `batch` and plain `collect` keep their full legacy returns. prepare launch
 their guarantees live with the swarm skill's batch reference.
 
 Choose read or full from the current task's existing authority on EVERY run/continue.
-Category is metadata, no mode is inherited, and the user need not approve work again.
-A pre-submission PERMISSIONS_REQUIRED means correct the omitted argument and retry
-once under existing authority; it is not worker rework. Do not change intent to fit a
-wrong mode. Read is an ACP permission-response policy, full approves requests that
-reach that flow; neither is an OS sandbox or proof that all adapter tools are gated.
+When product semantics are settled and the task holds write authority, pass `full`
+directly on the initial `run` instead of staging a separate `read` warmup first; reserve
+`read` for open scouting or independent review. Category is metadata, no mode is
+inherited, and the user need not approve work again. A pre-submission PERMISSIONS_REQUIRED
+means correct the omitted argument and retry once under existing authority; it is not
+worker rework. Do not change intent to fit a wrong mode. Read is an ACP permission-response
+policy (`approve-reads` without blindly disabling protocol terminal callbacks that
+read-only diagnostic tools still rely on), full approves requests that reach that flow;
+neither is an OS sandbox or proof that all adapter tools are gated.
 
 Omit --route when CONFIG declares routing.default: the same call selects the current
 route and authorized prelaunch fallbacks. Add --route only for an explicit selection,
@@ -77,6 +96,10 @@ stopped writer: await terminal cleanup before overlapping work. Preserve unknown
 Read the real receipt, actual artifacts and applicable check evidence. Runtime completed
 is not acceptance. The output excerpt is bounded; missing/truncated prose calls for
 existing evidence or same-session report consolidation before another investigation.
+Treat an adapter error in a completed response as an unresolved result. Check
+`activity.compaction_count` for completed compactions reported during this turn.
+When `compaction_count_truncated` is true the count is a lower bound. See
+[ACP recovery](references/recovery.md) for context loss, steering and forking.
 On `RECOVERY_REQUIRED` / `BUSY_OR_UNRECONCILED`, read [ACP recovery](references/recovery.md)
 and carry the exact-session inspection, justified reconciliation and intended single
 submission within existing authority. Routine recoverable locks belong to the agent;

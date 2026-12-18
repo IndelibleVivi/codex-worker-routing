@@ -5,9 +5,9 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { Fault, atomicJSON, privateDir, paths, lock, loadBinding, readJSON, digest, sessionId, requestCancel } from './state.mjs';
+import { Fault, atomicJSON, privateDir, paths, lock, loadBinding, readJSON, digest, sessionId, requestCancel, cancelMailbox } from './state.mjs';
 import { loadConfig, loadControlConfig, selectRoute, resolveRouteSelection, buildEnvironment, prepareHome, readOrder, replaceOwnEnvironment, assertSupportedPlatform, executionIdentity, assertBindingIdentity } from './config.mjs';
-import { executeTurn, closeBinding } from './engine.mjs';
+import { executeTurn, closeBinding, MAX_COMPACTION_IDS } from './engine.mjs';
 import { EVENT_SCHEMA, REASON_VALUES, recordEvent, createProjectionReader, normalizeSince, captureParentMetadata, writeRequestOrder, listPendingSessions } from './dispatch.mjs';
 import { readDelivery } from './delivery.mjs';
 import { runBatch, collectBatch, collectBatchCompact, collectBatchJob, collectBatchImpacts } from './batch.mjs';
@@ -36,7 +36,7 @@ const VALUES = Object.freeze({
   run: ['config', 'route', 'cwd', 'file', 'permissions', 'title', 'category', 'start-handle', 'expected-admission'],
   continue: ['config', 'session', 'file', 'permissions', 'revision-reason', 'start-handle', 'expected-admission'],
   status: ['config', 'session'],
-  cancel: ['config', 'session'],
+  cancel: ['config', 'session', 'request'],
   close: ['config', 'session'],
   recover: ['config', 'session', 'confirm'],
   stats: ['config', 'since', 'time-zone'],
@@ -89,11 +89,11 @@ const cli_path = () => fileURLToPath(import.meta.url);
 
 const HELP = `cwr-acp (optional channel; does not replace native subagents)
   run      --config FILE [--route NAME] --cwd DIR --file ORDER --permissions read|full
-           [--title TEXT] [--category investigation|implementation|review|other]
+           [--title TEXT] [--category investigation|implementation|review|other] [--start-handle FILE]
   continue --config FILE --session UUID --file INCREMENT --permissions read|full
-           [--revision-reason REASON]
+           [--revision-reason REASON] [--start-handle FILE]
   status   --config FILE --session UUID
-  cancel   --config FILE --session UUID
+  cancel   --config FILE --session UUID [--request REQUEST_ID]
   close    --config FILE --session UUID
   recover  --config FILE --session UUID
            [--attest-stopped --confirm TOKEN]
@@ -116,8 +116,9 @@ const HELP = `cwr-acp (optional channel; does not replace native subagents)
            [--job JOB_ID | --impacts JOB_ID]
 
 run/continue block until a terminal result and connection cleanup. Ctrl+C/SIGTERM
-request cancellation. cancel writes a nonce-bound local request; it does not
-claim the worker has stopped. No background wakeup and no post-launch retry.
+request cancellation. Use cancel --request REQUEST_ID to target only that turn.
+Without --request, cancel targets the current session lock owner. A nonce-bound
+request does not prove the worker stopped. No background wakeup or post-launch retry.
 
 recover inspects the exact workspace/session lock pair read-only. Ordinary admission
 recovers mechanically only with verified same-host prior-boot proof or complete
@@ -134,9 +135,10 @@ run/continue behavior is unchanged. A missing/oversized/malformed block is
 recorded as such and never re-runs the work or changes runtime status. No command
 inside a delivery block is ever executed.
 
-run/continue also accept an OPTIONAL --start-handle FILE: once the operation
-holds its locks the CLI atomically writes a machine-readable start handle there
-for a batch runner, instead of parsing human stderr text.
+run/continue accept --start-handle FILE. Use a fresh private path per turn.
+The CLI attempts to write session_id and request_id after locking, before setup.
+A failed write warns and the turn proceeds. Never infer non-submission from a
+missing handle. Match status active_request.request_id before guarded cancel.
 
 batch runs a finite, coordinator-authored manifest of run/continue jobs as
 independent CLI subprocesses, with explicit per-job permissions, a maximum
@@ -253,6 +255,8 @@ export function parseArgs(args) {
     i++;
   }
   if (REQUIRED[command].some(k => !out[k])) throw new Fault('USAGE', 'Required option missing. Run --help.');
+  if (command === 'cancel' && out.request !== undefined && !UUID.test(out.request))
+    throw new Fault('USAGE', '--request must be the integration request UUID.');
   if (command === 'storage-plan' && !out.targets?.length)
     throw new Fault('USAGE', 'Required option missing. Run --help.');
   if (command === 'collect' && out.job !== undefined && out.impacts !== undefined)
@@ -277,7 +281,7 @@ export async function loadAcpx() {
   try {
     const require = createRequire(import.meta.url);
     const version = require('acpx/package.json').version;
-    if (version !== '0.15.1') throw new Fault('UNTESTED_ACPX_VERSION', 'This integration targets acpx 0.15.1. Revalidate before changing versions.');
+    if (version !== '0.26.0') throw new Fault('UNTESTED_ACPX_VERSION', 'This integration targets acpx 0.26.0. Revalidate before changing versions.');
     const api = await import('acpx/runtime');
     if (typeof api.createAcpRuntime !== 'function' || typeof api.createRuntimeStore !== 'function' || typeof api.decodeAcpxRuntimeHandleState !== 'function')
       throw new Fault('ACP_API_MISMATCH', 'Expected runtime exports are unavailable.');
@@ -292,13 +296,21 @@ const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const isoTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 const nonnegative = value => Number.isSafeInteger(value) && value >= 0;
 function activityEvidence(a) {
-  return a && isoTime(a.observed_at) && nonnegative(a.event_count) ? {
+  if (!a || !isoTime(a.observed_at) || !nonnegative(a.event_count)) return null;
+  const count = a.compaction_count;
+  const truncated = a.compaction_count_truncated;
+  if (count !== undefined && (!nonnegative(count) || count > a.event_count)) return null;
+  if (truncated !== undefined && (typeof truncated !== 'boolean' || count === undefined || count > MAX_COMPACTION_IDS ||
+      (truncated && (count !== MAX_COMPACTION_IDS || count >= a.event_count)))) return null;
+  return {
     observed_at: a.observed_at, event_count: a.event_count,
+    compaction_count: truncated === undefined ? null : count,
+    compaction_count_truncated: truncated ?? null,
     first_event_at: isoTime(a.first_event_at) ? a.first_event_at : null,
     last_event_at: isoTime(a.last_event_at) ? a.last_event_at : null,
     last_event_type: ['text_delta','status','tool_call','done','error','other'].includes(a.last_event_type) ? a.last_event_type : null,
     last_event_age_ms: nonnegative(a.last_event_age_ms) ? a.last_event_age_ms : null,
-  } : null;
+  };
 }
 function receiptTiming(receipt) {
   const b = receipt.budget, a = receipt.activity;
@@ -587,7 +599,7 @@ export async function main(args, deps = {}) {
   let binding;
   if (opt.command !== 'run') binding = await loadBinding(config.stateDir, opt.session);
   if (opt.command === 'status') { output(await localStatus(config,binding,{processEvidence:deps.processEvidence})); return 0; }
-  if (opt.command === 'cancel') { output(await requestCancel(config,binding)); return 0; }
+  if (opt.command === 'cancel') { output(await requestCancel(config, binding, { requestId: opt.request })); return 0; }
   if (opt.command === 'recover') {
     const processEvidence = deps.processEvidence ?? defaultProcessEvidence;
     if (opt['attest-stopped'] === true)
@@ -756,6 +768,9 @@ export async function main(args, deps = {}) {
   let runtimeStarted = false;
   const lifecycleJournal = createLifecycleJournal({ config, owner });
   const controller = new AbortController();
+  // A 0.4.3 CLI or batch parent may still be running during an upgrade.
+  // Keep the lock-directory reader until those controllers are retired.
+  const mailboxes = [cancelMailbox(p, owner), p.legacyCancel];
   const interrupt = () => controller.abort(new Fault('CANCEL_REQUESTED','Cancellation requested.'));
   process.on('SIGINT',interrupt); process.on('SIGTERM',interrupt);
   // A bounded local control-mailbox check, not model polling/status inference.
@@ -763,10 +778,15 @@ export async function main(args, deps = {}) {
   timer = setInterval(async () => {
     if (checking) return; checking = true;
     try {
-      const request = await readJSON(path.join(p.lock,'cancel.json'),{privateFile:true,maxBytes:4096});
-      if (request.nonce === owner.nonce) interrupt();
-    } catch (e) { if (e.code !== 'ENOENT') interrupt(); }
-    finally { checking = false; }
+      for (const mailbox of mailboxes) {
+        try {
+          const request = await readJSON(mailbox, { privateFile: true, maxBytes: 4096 });
+          if (request?.nonce === owner.nonce) return interrupt();
+        } catch (error) {
+          if (error.code !== 'ENOENT' && mailbox !== p.legacyCancel) return interrupt();
+        }
+      }
+    } finally { checking = false; }
   },200);
   try {
   if (!newBinding && legacyScratch) {
@@ -853,11 +873,13 @@ export async function main(args, deps = {}) {
     // are safely releasable and are not retained for reconciliation.
     if (!runtimeStarted) safeRelease = true;
     if (safeRelease) {
-      try {
-        const c = await readJSON(path.join(p.lock,'cancel.json'),{privateFile:true});
-        if (c.nonce !== owner.nonce) throw new Fault('LOCK_CHANGED','Unexpected cancellation token.');
-        await fs.unlink(path.join(p.lock,'cancel.json'));
-      } catch(e) { if(e.code!=='ENOENT') throw e; }
+      for (const mailbox of mailboxes) {
+        try {
+          const cancellation = await readJSON(mailbox, { privateFile: true, maxBytes: 4096 });
+          if (cancellation?.nonce !== owner.nonce) throw new Fault('LOCK_CHANGED','Unexpected cancellation token.');
+          await fs.unlink(mailbox);
+        } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      }
       await unlockSession(); await unlockWorkspace();
     }
     // Unconfirmed cleanup/crashes retain locks. A second writer may not start.

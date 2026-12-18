@@ -170,6 +170,7 @@ export function paths(stateDir, id) {
   const dir = path.join(stateDir, 'bindings', id);
   return {
     dir, binding: path.join(dir, 'binding.json'), lock: path.join(dir, 'active.lock'),
+    legacyCancel: path.join(dir, 'active.lock', 'cancel.json'),
     receipts: path.join(dir, 'receipts'), activity: path.join(dir, 'activity'), lifecycle: path.join(dir, 'lifecycle'),
   };
 }
@@ -191,21 +192,42 @@ export async function loadBinding(stateDir, id) {
   }
 }
 
-// Shared nonce-bound cancellation writer; CLI and batch use the same primitive.
-export async function requestCancel(config, binding) {
+export function cancelMailbox(sessionPaths, owner) {
+  return owner.cancel_scope === 'operation'
+    ? path.join(sessionPaths.dir, `cancel-${digest(owner.nonce)}.json`)
+    : sessionPaths.legacyCancel;
+}
+
+export async function requestCancel(config, binding, { requestId, pid } = {}) {
   const p = paths(config.stateDir, binding.id);
   await privateDir(p.lock, { create:false });
-  const owner = await readJSON(path.join(p.lock, 'owner.json'), { privateFile:true });
-  if (typeof owner.nonce !== 'string') throw new Fault('BAD_LOCK', 'Invalid owner token.');
-  // Do not use atomicJSON here: a concurrent terminal cleanup must not recreate
-  // a deleted lock directory. Exclusive creation has no mkdir side effects.
-  let h;
-  try { h = await fs.open(path.join(p.lock, 'cancel.json'), 'wx', 0o600); }
-  catch (e) {
-    if (e.code !== 'EEXIST') throw e;
-    const old = await readJSON(path.join(p.lock,'cancel.json'), {privateFile:true});
+  const readOwner = () => readJSON(path.join(p.lock, 'owner.json'), { privateFile: true });
+  const owner = await readOwner();
+  if (typeof owner?.nonce !== 'string' || !owner.nonce) throw new Fault('BAD_LOCK', 'Invalid owner token.');
+  if ((requestId !== undefined && (owner.session !== binding.id || owner.request_id !== requestId)) ||
+      (pid !== undefined && owner.pid !== pid))
+    throw new Fault('LOCK_CHANGED', 'The active lock no longer matches the requested operation.');
+  const mailbox = cancelMailbox(p, owner);
+  let handle;
+  try { handle = await fs.open(mailbox, 'wx', 0o600); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    const old = await readJSON(mailbox, { privateFile: true, maxBytes: 4096 });
     if (old.nonce !== owner.nonce) throw new Fault('LOCK_CHANGED','Cancellation belongs to a different operation.');
   }
-  if (h) try { await h.writeFile(JSON.stringify({nonce:owner.nonce})); await h.sync(); } finally { await h.close(); }
+  if (handle) try {
+    await handle.writeFile(JSON.stringify({ nonce: owner.nonce }));
+    await handle.sync();
+  } finally { await handle.close(); }
+  if (owner.cancel_scope === 'operation') {
+    const current = await readOwner().catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (current?.nonce !== owner.nonce) {
+      if (handle) await fs.rm(mailbox, { force: true });
+      throw new Fault('LOCK_CHANGED', 'The operation ended or changed during cancellation.');
+    }
+  }
   return { schema:'cwr.acp.control/1', session_id:binding.id, cancel_requested:true, stopped:false };
 }

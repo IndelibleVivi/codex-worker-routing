@@ -12,7 +12,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { Fault, atomicJSON, privateDir, readJSON, loadBinding, paths, requestCancel, digest } from './state.mjs';
+import { Fault, atomicJSON, privateDir, readJSON, loadBinding, requestCancel, digest } from './state.mjs';
 import { loadConfig, readAmbient, readOrder } from './config.mjs';
 import { deliveryFile, readDelivery, collectArtifactReference } from './delivery.mjs';
 import { normalizeJobDependencies, validateDependencyGraph } from './dependencies.mjs';
@@ -208,9 +208,7 @@ function spawnJob({ cliPath, configFile, stateDir, expectedAdmission, job, handl
     void (async () => {
       const h = await captureHandle(handleFile);
       if (!h) throw new Fault('HANDLE_MISSING', 'Owned start handle is unavailable.');
-      const owner = await readJSON(path.join(paths(stateDir, h.session_id).lock, 'owner.json'), { privateFile: true, maxBytes: 4096 });
-      if (owner.pid !== child.pid || owner.session !== h.session_id) throw new Fault('LOCK_CHANGED', 'The operation is no longer owned by this child.');
-      await requestCancel({ stateDir }, { id: h.session_id });
+      await requestCancel({ stateDir }, { id: h.session_id }, { requestId: h.request_id, pid: child.pid });
     })().catch(() => {
       if (process.platform !== 'win32') try { child.kill('SIGTERM'); } catch { /* gone */ }
     });

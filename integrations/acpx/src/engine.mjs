@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
-import { Fault, atomicJSON, privateDir, paths } from './state.mjs';
+import { Fault, atomicJSON, privateDir, paths, digest } from './state.mjs';
 import { assertBindingIdentity } from './config.mjs';
 import { classifyTurn, planSessionMetadata, planContinuation } from './dispatch.mjs';
 import { createObservationCollector } from './observations.mjs';
@@ -13,6 +13,7 @@ import { createLifecycleHooks } from './lock-recovery.mjs';
 
 const now = () => new Date().toISOString();
 const EVENT_TYPES = new Set(['text_delta', 'status', 'tool_call', 'done', 'error']);
+export const MAX_COMPACTION_IDS = 64;
 const safeCode = e => typeof e?.code === 'string' && /^[A-Z0-9_]{1,80}$/.test(e.code) ? e.code : 'ACP_EXECUTION_FAILED';
 // The single authored source of the always-delivered worker contract is the
 // PACKAGED file below; the runtime reads it, never a second hand-copied
@@ -49,6 +50,19 @@ function compactUsage(usage) {
   if (usage.cumulative && typeof usage.cumulative === 'object') compact.cumulative = usage.cumulative;
   if (usage.cost && typeof usage.cost === 'object') compact.cost = usage.cost;
   return Object.keys(compact).length ? compact : null;
+}
+const TURN_USAGE_KEYS = Object.freeze(['inputTokens', 'outputTokens', 'cachedReadTokens', 'cachedWriteTokens', 'thoughtTokens', 'totalTokens']);
+function compactTurnUsage(usage, requestId) {
+  if (typeof requestId !== 'string' || !requestId) return null;
+  const map = usage && typeof usage === 'object' && !Array.isArray(usage) ? usage.perRequest : null;
+  if (!map || typeof map !== 'object' || Array.isArray(map) || !Object.hasOwn(map, requestId)) return null;
+  const entry = map[requestId];
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+  const out = {};
+  for (const key of TURN_USAGE_KEYS) {
+    if (Number.isSafeInteger(entry[key]) && entry[key] >= 0) out[key] = entry[key];
+  }
+  return Object.keys(out).length ? out : null;
 }
 function deadline(promise, ms, code, signal) {
   let timer, abort;
@@ -106,7 +120,18 @@ export function validateResume(binding, selection, record) {
   if (JSON.stringify(record.agentArgv) !== JSON.stringify(selection.route.argv))
     throw new Fault('ROUTE_CHANGED', 'The stored adapter command differs from the approved route.');
 }
-export function runtimeOptions(selection, store, processLifecycle) {
+// acpx@0.26.0's built-in POSIX essentials exclude CODEX_HOME, CLAUDE_CONFIG_DIR,
+// and USERPROFILE, so pass CWR's complete isolated environment allowlist explicitly
+// as defense-in-depth alongside CLI-level environment scrubbing.
+const BASE_ALLOWED_ENV = Object.freeze([
+  'HOME', 'USERPROFILE', 'PATH', 'LANG', 'TMPDIR',
+  'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME',
+  'CODEX_HOME', 'CLAUDE_CONFIG_DIR',
+]);
+const WIN32_ALLOWED_ENV = Object.freeze([
+  'TEMP', 'TMP', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'windir', 'COMSPEC', 'PATHEXT',
+]);
+export function runtimeOptions(selection, store, processLifecycle, platform = process.platform) {
   const argv = Object.freeze([...selection.route.argv]);
   return {
     cwd: selection.cwd,
@@ -119,6 +144,11 @@ export function runtimeOptions(selection, store, processLifecycle) {
         return [...argv];
       },
     },
+    agentProcessEnvAllow: [...new Set([
+      ...BASE_ALLOWED_ENV,
+      ...(platform === 'win32' ? WIN32_ALLOWED_ENV : []),
+      ...(selection.route.passEnv ?? []),
+    ])],
     mcpServers: [],
     permissionMode: selection.permissions === 'full' ? 'approve-all' : 'approve-reads',
     nonInteractivePermissions: 'deny',
@@ -173,7 +203,8 @@ export async function executeTurn({ config, selection, binding, text, isNew, acp
   };
   const runtime = acpx.createAcpRuntime(runtimeOptions(selection, store, lifecycle));
   let handle = binding.handle, turn, terminal, status, caught;
-  let excerpt = '', truncated = false, eventCount = 0;
+  let excerpt = '', truncated = false, eventCount = 0, compactionCountTruncated = false;
+  const seenCompactionIds = new Set();
   // Full, bounded assistant text for optional delivery collection. It is kept
   // INDEPENDENT of the 8192-char excerpt so a valid delivery block near the end
   // is not lost. Once the message exceeds the bound the collection is rejected
@@ -191,7 +222,8 @@ export async function executeTurn({ config, selection, binding, text, isNew, acp
   // useful progress, writer liveness or a provider failure classification.
   const currentActivity = () => {
     const clock = performance.now();
-    return { observed_at: now(), event_count: eventCount, first_event_at: firstEventAt,
+    return { observed_at: now(), event_count: eventCount, compaction_count: seenCompactionIds.size,
+      compaction_count_truncated: compactionCountTruncated, first_event_at: firstEventAt,
       last_event_at: lastEventAt, last_event_type: lastEventType,
       last_event_age_ms: lastEventClock === null ? null : Math.max(0, Math.round(clock - lastEventClock)) };
   };
@@ -255,6 +287,14 @@ export async function executeTurn({ config, selection, binding, text, isNew, acp
       // Copy only a fixed event category; producer-controlled tags, names,
       // messages, tool data and paths never enter the activity evidence.
       lastEventType = EVENT_TYPES.has(event.type) ? event.type : 'other';
+      if (!compactionCountTruncated && event.type === 'status' && event.tag === 'compaction_update' && event.compaction?.status === 'completed') {
+        const compactionId = event.compaction.compactionId;
+        if (typeof compactionId === 'string' && compactionId.trim()) {
+          const key = digest(compactionId);
+          if (seenCompactionIds.size < MAX_COMPACTION_IDS) seenCompactionIds.add(key);
+          else if (!seenCompactionIds.has(key)) compactionCountTruncated = true;
+        }
+      }
       if (!activity) { transportState = 'observed'; scheduleActivity(); }
       // Never dump thought/tool payloads into the coordinating model's context.
       if (event.type === 'text_delta' && event.stream !== 'thought' && event.tag !== 'agent_thought_chunk' && typeof event.text === 'string') {
@@ -317,7 +357,7 @@ export async function executeTurn({ config, selection, binding, text, isNew, acp
     // startTurn is registered too late to observe an already-aborted signal).
     if (signal?.aborted) throw new Fault('CANCELLED_BEFORE_START', 'Cancelled before prompting.');
     turn = runtime.startTurn({ handle, text: workOrder(text, selection.permissions, { deliver, requestId, sessionId: binding.id, cwd: selection.cwd }),
-      // acpx 0.15.1 can recover its own prompt timeout from progress text as
+      // acpx can recover its own prompt timeout from progress text as
       // end_turn without an RPC final. Disable that timer through its public
       // turn option. CWR owns setup and task deadlines below; the real fixture
       // suite verifies zero semantics against the pinned installed runtime.
@@ -429,10 +469,11 @@ export async function executeTurn({ config, selection, binding, text, isNew, acp
     requested_model: selection.route.sessionOptions.model ?? null,
     advertised_model: status?.models?.currentModelId ?? null,
     provider_identity_verified: false,
-    // Preserve compact session totals only. acpx may retain an unbounded
-    // per-request map in its private store; do not echo that map into the main context.
+    // Preserve compact session totals plus the current turn's bounded per-request
+    // usage (keyed by requestId since acpx 0.25.0). Do not dump the full map.
     adapter_reported_session_usage: compactUsage(status?.usage),
-    adapter_reported_per_request_usage_omitted: Boolean(status?.usage?.perRequest && Object.keys(status.usage.perRequest).length),
+    adapter_reported_turn_usage: compactTurnUsage(status?.usage, requestId),
+    adapter_reported_per_request_usage_omitted: Boolean(status?.usage?.perRequest && Object.keys(status.usage.perRequest).some(k => k !== requestId)),
     output_excerpt: excerpt, output_truncated: truncated, observed_event_count: eventCount,
     // Additive, bounded, truthfully-covered runtime observations.
     observations: observations.snapshot(),

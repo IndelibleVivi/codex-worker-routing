@@ -113,7 +113,7 @@ export async function createAdmissionOwner({
     if (!processUnavailable(error)) throw error;
   }
   return {
-    schema: OWNER_SCHEMA, nonce: randomUUID(), pid: ownerPid, session,
+    schema: OWNER_SCHEMA, nonce: randomUUID(), pid: ownerPid, session, cancel_scope: 'operation',
     request_id: requestId, cwd, route, permissions, workspace_key: workspaceKey,
     started_at: new Date().toISOString(), boot, host, process: clone(identity),
     journal: `${requestId}.json`, contract: contractFingerprint(),

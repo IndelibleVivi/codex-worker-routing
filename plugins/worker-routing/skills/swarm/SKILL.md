@@ -17,13 +17,18 @@ State the finite outcome, criteria, candidate/input coverage, responsibility lis
 any explicit predecessors and required inputs, exact read/write roots and shared resources. Small repeated operations can form one
 complete script-based responsibility. Do not first investigate every candidate yourself.
 Keep an internally coupled implementation with one worker; split only where execution and
-acceptance have clear boundaries. A comparison can consume exact predecessor reports;
+acceptance have clear boundaries, using disjoint write ownership or isolated worktrees/
+checkouts for parallel code changes. A comparison can consume exact predecessor reports;
 an unresolved product decision returns to the coordinator before dependent implementation.
 Batch size is an execution choice, not a reason
 to expand the goal or require the user to configure each worker manually.
 
 Use the operator's current authorized channel. ACP follows acp-worker with explicit current
-permissions; native uses the live host tools and their existing boundaries. Use the actual
+permissions; native uses the live host tools and their existing boundaries. On native
+batches, give every lane a compact structured return budget (status, key findings or
+changed files, checks actually run, remaining gaps, and pointers rather than raw diffs or
+logs) so parallel returns stay bounded like ACP `--deliver` and `collect --compact`.
+Use the actual
 finite-batch interface the installed integration exposes, not a fabricated slash command.
 For an authorized ACP batch, one authored order spec becomes the order files and manifest; nothing needs
 hand-assembling per item. Read [batch execution and collection](references/batch.md) before
@@ -46,8 +51,9 @@ supported artifacts, original identity and stop/cleanup facts before rework or r
 
 Collect bounded summaries and expandable artifacts. Mechanical collection can check identity,
 duplicates, coverage, missing records and reference locatability; it cannot prove semantics
-or check freshness automatically. Compare runner-observed records separately against a
-task-confirmed candidate identity; metadata alone leaves freshness unknown.
+or check freshness automatically. Keep worker-reported check claims distinct from
+coordinator-confirmed verification against the exact candidate state; metadata alone
+leaves freshness unknown.
 Settled results are readable while the rest of the batch still runs; each carries a bounded
 worker-reported excerpt and candidate next actions that stay hints, never auto-executed.
 Keep ready/partial/needs_input declarations, runtime status and coordinator acceptance

@@ -150,7 +150,7 @@ const engineRun=async(f,extra={})=>{
  const owner=await createAdmissionOwner({session:f.binding.id,requestId,cwd:f.cwd,route:'worker',permissions:'read',workspaceKey,processEvidence:f.processEvidence});
  await initializeLifecycleJournal({config:f.config,owner});
  const lifecycleJournal=createLifecycleJournal({config:f.config,owner});
- return executeTurn({config:f.config,selection:f.selection,binding:f.binding,text:'synthetic only',isNew:true,acpx:f.api,cleanupMs:80,requestId,
+ return executeTurn({config:f.config,selection:f.selection,binding:f.binding,text:'synthetic only',isNew:true,acpx:f.api,requestId,
   lifecycleJournal,processEvidence:f.processEvidence,...extra});
 };
 test('deadline is monotonic across cooperative end_turn, late stream, and cleanup',async t=>{
@@ -189,6 +189,7 @@ test('operator abort cannot be relabelled completed by cooperative end_turn',asy
 });
 test('submission has a separate setup deadline and records no prompt timestamp when never written',async t=>{
  const f=await controlled(t,'setup');const r=await engineRun(f);
+ assert.equal(r.budget.setup_ms,100);assert.equal(f.cancels(),1);
  assert.equal(r.runtime_status,'failed');assert.equal(r.error_code,'PROMPT_SETUP_TIMEOUT');assert.equal(r.budget.prompt_started_at,null);assert.equal(r.cleanup,'confirmed');
  assert.equal(r.budget.task_deadline_at,null);assert.equal(r.budget.task_elapsed_ms,null);
 });
@@ -205,7 +206,7 @@ test('a stream failure wins even if a canonical success has already arrived',asy
  assert.equal(r.runtime_status,'failed');assert.equal(r.error_code,'STREAM_ERROR');assert.equal(r.cleanup,'confirmed');
 });
 test('unsettled timed-out turn never claims confirmed cleanup',async t=>{
- const f=await controlled(t,'unsettled');const r=await engineRun(f);
+ const f=await controlled(t,'unsettled');const r=await engineRun(f,{cleanupMs:80});
  assert.equal(r.runtime_status,'failed');assert.equal(r.error_code,'TURN_TIMEOUT');assert.equal(r.cleanup,'unconfirmed');
 });
 test('canonical result finalization is inside the task budget even after the event stream ends',async t=>{
@@ -213,7 +214,7 @@ test('canonical result finalization is inside the task budget even after the eve
  assert.equal(r.runtime_status,'failed');assert.equal(r.error_code,'TURN_TIMEOUT');assert.equal(r.cleanup,'confirmed');
 });
 test('a completed canonical result with a stuck stream gets a bounded stream error, not success',async t=>{
- const f=await controlled(t,'stream-stuck');const r=await engineRun(f);
+ const f=await controlled(t,'stream-stuck');const r=await engineRun(f,{cleanupMs:80});
  assert.equal(r.runtime_status,'failed');assert.equal(r.error_code,'STREAM_TIMEOUT');assert.equal(r.cleanup,'confirmed');assert.equal(f.cancels(),1);
 });
 

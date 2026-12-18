@@ -162,9 +162,14 @@ session to load the new instructions.
 
 ## Workload, not savings
 
-Adapter usage is usually cumulative per session: snapshots of 100, 180 and 250 mean 250
-tokens, not 530. A bounded period needs attributable deltas. Missing baselines, resets and
-unknown values affect coverage and warnings rather than becoming zero. Route medians
+Dispatch sums complete per-turn totals in the window. Two turns reporting 15 and 30 tokens
+contribute 45. If the third turn omits usage, the three-turn window has unknown usage
+even if the session snapshot still shows 30. A window containing only a fully reported
+fourth turn can still count it. A turn spanning the boundary cannot be split.
+
+Dispatch uses deltas only for histories with cumulative snapshots alone. Starting from
+zero, `100 → 180 → 250` contributes 250 tokens. Missing baselines, resets and missing
+final totals reduce coverage and trigger warnings. Route medians
 describe their own task samples; they do not rank model speed across unmatched tasks.
 
 This is neither billing evidence nor an estimate of Codex quota saved. Dispatch does not

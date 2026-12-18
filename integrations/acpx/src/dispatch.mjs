@@ -418,9 +418,20 @@ const usageFromAdapter = usage => {
   return Object.values(observed).every(v => v === null) ? null : observed;
 };
 
-// Cumulative snapshots are deduplicated per session. A bounded period requires
-// a baseline before the boundary, or a session created inside it. A turn that
-// crosses the boundary cannot be split. Unknown totals never become zero.
+const turnUsageFromAdapter = turnUsage => {
+  if (!isPlainObject(turnUsage)) return null;
+  const pick = key => (Number.isSafeInteger(turnUsage[key]) && turnUsage[key] >= 0) ? turnUsage[key] : null;
+  const observed = {
+    input: pick('inputTokens'),
+    output: pick('outputTokens'),
+    cached_read: pick('cachedReadTokens'),
+    cached_write: pick('cachedWriteTokens'),
+    thought: pick('thoughtTokens'),
+    total: pick('totalTokens'),
+  };
+  return Object.values(observed).every(v => v === null) ? null : observed;
+};
+
 export function createSessionAccounting({ sinceIso, now = Infinity }) {
   return {
     summary: { external_tokens: 0, usage_sessions: 0, usage_total_sessions: 0, covered: false },
@@ -429,12 +440,30 @@ export function createSessionAccounting({ sinceIso, now = Infinity }) {
       const inside = visible.filter(o => o.inPeriod);
       if (!inside.length) return { total: null, covered: false, periodDelta: 0, warnings };
       this.summary.usage_total_sessions += 1;
+      const totalKnown = v => Number.isSafeInteger(v) && v >= 0;
+      const last = inside.at(-1)?.usage;
+      if (inside.some(o => o.straddlesBoundary)) {
+        warnings.push('usage_baseline_unknown');
+        warnings.push('usage_unknown');
+        return { total: null, covered: false, periodDelta: 0, warnings };
+      }
+      if (inside.every(o => totalKnown(o.turnUsage?.total))) {
+        const delta = inside.reduce((sum, o) => sum + o.turnUsage.total, 0);
+        const components = {};
+        for (const key of ['input', 'output', 'thought']) {
+          components[key] = inside.every(o => totalKnown(o.turnUsage?.[key]))
+            ? inside.reduce((sum, o) => sum + o.turnUsage[key], 0)
+            : null;
+        }
+        this.summary.usage_sessions += 1;
+        this.summary.external_tokens += delta;
+        this.summary.covered = true;
+        return { total: delta, covered: true, periodDelta: delta, components, warnings };
+      }
       const baseline = sinceIso ? visible.filter(o => !o.inPeriod).at(-1)?.usage : null;
       const zero = !sinceIso || createdInPeriod;
-      const last = inside.at(-1)?.usage;
-      const totalKnown = v => Number.isSafeInteger(v) && v >= 0;
-      let invalid = !totalKnown(last?.total);
-      if ((!zero && !totalKnown(baseline?.total)) || inside.some(o => o.straddlesBoundary)) {
+      let invalid = !totalKnown(last?.total) || visible.some(turn => turn.perRequest || turn.turnUsage != null);
+      if (!zero && !totalKnown(baseline?.total)) {
         warnings.push('usage_baseline_unknown'); invalid = true;
       }
       let prev = baseline?.total ?? (zero ? 0 : null);
@@ -570,6 +599,8 @@ export function createProjectionReader(stateDir) {
         runtime_status: ['completed', 'failed', 'cancelled'].includes(receipt.runtime_status) ? receipt.runtime_status : null,
         cleanup: ['confirmed', 'unconfirmed'].includes(receipt.cleanup) ? receipt.cleanup : 'unknown',
         usage: usageFromAdapter(receipt.adapter_reported_session_usage),
+        turn_usage: turnUsageFromAdapter(receipt.adapter_reported_turn_usage),
+        per_request: Object.hasOwn(receipt, 'adapter_reported_turn_usage') || receipt.adapter_reported_per_request_usage_omitted === true,
         // Normalized, shape-validated runtime observations. Only stable typed fields
         // survive; raw messages/paths can never appear in this shape.
         observations: normalizeObservations(receipt.observations, { requestId }),
@@ -651,6 +682,8 @@ export function createProjectionReader(stateDir) {
       const observations = loaded.receipts.map(r => ({
         at: r.finished_at ?? r.started_at,
         usage: r.usage,
+        turnUsage: r.turn_usage,
+        perRequest: r.per_request,
         inPeriod: inPeriod(r.finished_at ?? r.started_at),
         straddlesBoundary: r.started_at !== null && Date.parse(r.started_at) < limit && inPeriod(r.finished_at ?? r.started_at),
       })).filter(o => o.at !== null);
@@ -836,6 +869,7 @@ export function createProjectionReader(stateDir) {
         runtime_status: ['completed', 'failed', 'cancelled'].includes(read.value.runtime_status) ? read.value.runtime_status : null,
         cleanup: ['confirmed', 'unconfirmed'].includes(read.value.cleanup) ? read.value.cleanup : 'unknown',
         error_code: typeof read.value.error_code === 'string' && /^[A-Z0-9_]{1,80}$/.test(read.value.error_code) ? read.value.error_code : null,
+        turn_usage: turnUsageFromAdapter(read.value.adapter_reported_turn_usage),
         work_order: order.status === 'ok' && isPlainObject(order.value) && typeof order.value.text === 'string' ? order.value.text : null,
         output_excerpt: typeof read.value.output_excerpt === 'string' ? read.value.output_excerpt : null,
         observations: normalizeObservations(read.value.observations, { requestId }),

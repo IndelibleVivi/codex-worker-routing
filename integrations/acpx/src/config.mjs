@@ -319,6 +319,12 @@ export function buildEnvironment(route, ambient = process.env, platform = proces
     const value = readAmbient(ambient, key, platform);
     if (value !== undefined) env[key] = value;
   }
+  // acpx 0.26 snapshots descendants with Get-CimInstance. Default module
+  // discovery can outlast its 8s helper deadline on a fresh Windows profile.
+  // This CLI-only default stays outside the adapter's environment allowlist.
+  if (platform === 'win32' && readAmbient(env, 'PSModulePath', platform) === undefined) {
+    env.PSModulePath = path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules', 'CimCmdlets');
+  }
   return env;
 }
 export async function prepareHome(route, platform = process.platform) {

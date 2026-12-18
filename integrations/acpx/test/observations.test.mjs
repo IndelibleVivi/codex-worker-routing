@@ -117,3 +117,13 @@ test('aggregate observations describe observations, not inferred requests', () =
 test('the coverage vocabulary is limited to the two honest values', () => {
   assert.deepEqual([...OBSERVATION_COVERAGE], ['none', 'runtime_codes_only']);
 });
+
+test('EXEC_DISABLED from acpx 0.26 is captured as a valid runtime code', () => {
+  const collector = createObservationCollector({ requestId: 'req-exec', now: fixedNow });
+  collector.observeTurnResult({ status: 'failed', error: { message: 'exec disabled', code: 'EXEC_DISABLED', retryable: false } });
+  const snapshot = collector.snapshot();
+  assert.equal(snapshot.coverage, 'runtime_codes_only');
+  assert.equal(snapshot.events.length, 1);
+  assert.equal(snapshot.events[0].code, 'EXEC_DISABLED');
+  assert.equal(snapshot.events[0].retryable, false);
+});

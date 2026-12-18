@@ -38,6 +38,7 @@ function receiptFor(id, requestId, over = {}) {
     started_at: over.started_at ?? at(Date.parse('2026-08-01T00:00:00Z')),
     finished_at: over.finished_at ?? at(Date.parse('2026-08-01T01:00:00Z')),
     adapter_reported_session_usage: over.usage === undefined ? null : over.usage,
+    ...(over.turn_usage === undefined ? {} : { adapter_reported_turn_usage: over.turn_usage }),
     output_excerpt: over.output_excerpt ?? 'SYNTHETIC OUTPUT', receipt_path: 'UNUSED', diagnostic_path: null,
   };
 }
@@ -1421,4 +1422,98 @@ test('missing working directories form one explicitly unknown group',async t=>{
   const {stateDir,cleanup}=await syntheticState();t.after(cleanup);
   for(let i=0;i<2;i++){const id=randomUUID();await writeBinding(stateDir,bindingFor(id,{cwd:null}));}
   const s=await createProjectionReader(stateDir).read();assert.equal(s.workspaces.length,1);assert.equal(s.workspaces[0].kind,'unknown');assert.equal(s.workspaces[0].responsibilities,2);
+});
+
+test('incomplete per-request usage never falls back to a stale or increasing session counter', async context => {
+  const { stateDir, cleanup } = await syntheticState();
+  context.after(cleanup);
+  const session = randomUUID();
+  await writeBinding(stateDir, bindingFor(session, { createdAt: at(0) }));
+  const reader = createProjectionReader(stateDir);
+  const append = (index, total, turn_usage) => writeReceipt(stateDir, session, receiptFor(session, `turn-${index}`, {
+    started_at: at(index * 100), finished_at: at(index * 100 + 10), usage: usage(total), turn_usage,
+  }));
+  const expectUnknown = async since => {
+    const projection = await reader.read({ since, now: 1000 });
+    assert.equal(projection.summary.usage_total_sessions, 1);
+    assert.equal(projection.summary.usage_sessions, 0);
+    assert.equal(projection.summary.external_tokens, null);
+    assert.equal(projection.sessions[0].usage.total, null);
+    assert.equal(projection.routes[0].external_tokens, null);
+    assert.ok(projection.warnings.some(warning => warning.code === 'usage_unknown'));
+  };
+  await append(1, 15, { totalTokens: 15 });
+  await append(2, 30, { totalTokens: 30 });
+  await append(3, 30, null);
+  await expectUnknown('all');
+  await expectUnknown(at(250));
+  await append(4, 60, { totalTokens: 60 });
+  await expectUnknown('all');
+  assert.equal((await reader.read({ since: at(350), now: 1000 })).summary.external_tokens, 60);
+  await append(5, 75, { inputTokens: 70 });
+  await expectUnknown(at(450));
+});
+
+test('legacy omitted request maps prevent false coverage across upgrades and window boundaries', async context => {
+  const { stateDir, cleanup } = await syntheticState();
+  context.after(cleanup);
+  const session = randomUUID();
+  await writeBinding(stateDir, bindingFor(session, { createdAt: at(0) }));
+  const reader = createProjectionReader(stateDir);
+  const first = receiptFor(session, 'legacy', { started_at: at(10), finished_at: at(20), usage: usage(15) });
+  await writeReceipt(stateDir, session, first);
+  await writeReceipt(stateDir, session, receiptFor(session, 'next', { started_at: at(30), finished_at: at(40), usage: usage(30) }));
+  assert.equal((await reader.read({ since: at(25), now: 100 })).summary.external_tokens, 15);
+  await writeReceipt(stateDir, session, { ...first, adapter_reported_per_request_usage_omitted: true });
+  assert.equal((await reader.read({ since: at(25), now: 100 })).summary.external_tokens, null);
+  await writeReceipt(stateDir, session, receiptFor(session, 'next', {
+    started_at: at(30), finished_at: at(40), usage: usage(30), turn_usage: { totalTokens: 30 },
+  }));
+  assert.equal((await reader.read({ now: 100 })).summary.external_tokens, null);
+  assert.equal((await reader.read({ since: at(25), now: 100 })).summary.external_tokens, 30);
+});
+
+test('per-turn usage attributes windows without pre-boundary baseline or across cumulative resets, while straddling stays unknown', async t => {
+  const { stateDir, cleanup } = await syntheticState(); t.after(cleanup);
+  const oldId = randomUUID(), straddleId = randomUUID();
+  const since = '2026-09-10T00:00:00.000Z';
+  const now = Date.parse('2026-09-20T00:00:00.000Z');
+  // Old session with a missing pre-boundary cumulative snapshot AND a reset cumulative total
+  // across turns still resolves cleanly when all in-window turns carry adapter_reported_turn_usage.
+  await writeBinding(stateDir, bindingFor(oldId, { createdAt: '2026-09-01T00:00:00.000Z' }));
+  await writeReceipt(stateDir, oldId, receiptFor(oldId, 'pre-missing', {
+    started_at: '2026-09-02T00:00:00.000Z', finished_at: '2026-09-02T01:00:00.000Z', usage: null,
+  }));
+  await writeReceipt(stateDir, oldId, receiptFor(oldId, 't1', {
+    started_at: '2026-09-11T00:00:00.000Z', finished_at: '2026-09-11T01:00:00.000Z',
+    usage: usage(500),
+    turn_usage: { inputTokens: 100, outputTokens: 20, cachedReadTokens: 40, cachedWriteTokens: 10, thoughtTokens: 5, totalTokens: 125 },
+  }));
+  await writeReceipt(stateDir, oldId, receiptFor(oldId, 't2', {
+    started_at: '2026-09-12T00:00:00.000Z', finished_at: '2026-09-12T01:00:00.000Z',
+    usage: usage(40), // cumulative reset
+    turn_usage: { inputTokens: 200, outputTokens: 30, cachedReadTokens: 80, cachedWriteTokens: 0, thoughtTokens: 15, totalTokens: 245 },
+  }));
+
+  // A boundary-straddling turn must still stay unknown even when turn_usage is present.
+  await writeBinding(stateDir, bindingFor(straddleId, { createdAt: '2026-09-01T00:00:00.000Z' }));
+  await writeReceipt(stateDir, straddleId, receiptFor(straddleId, 'straddle', {
+    started_at: '2026-09-09T23:00:00.000Z', finished_at: '2026-09-10T01:00:00.000Z',
+    turn_usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+  }));
+
+  const reader = createProjectionReader(stateDir);
+  const p = await reader.read({ since, now });
+  assert.equal(p.summary.usage_total_sessions, 2);
+  assert.equal(p.summary.usage_sessions, 1);
+  assert.equal(p.summary.external_tokens, 370);
+  const oldSession = p.sessions.find(s => s.id === oldId);
+  assert.deepEqual(oldSession.usage, { input: 300, output: 50, thought: 20, total: 370 });
+  const straddleSession = p.sessions.find(s => s.id === straddleId);
+  assert.deepEqual(straddleSession.usage, { input: null, output: null, thought: null, total: null });
+  assert.ok(p.warnings.some(w => w.code === 'usage_baseline_unknown'));
+
+  const detail = await reader.detail(oldId);
+  const t1 = detail.turns.find(t => t.request_id === 't1');
+  assert.deepEqual(t1.turn_usage, { input: 100, output: 20, cached_read: 40, cached_write: 10, thought: 5, total: 125 });
 });

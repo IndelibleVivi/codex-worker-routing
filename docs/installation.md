@@ -11,7 +11,7 @@ personal marketplace。保留一个 canonical source 和一个 discovery 入口�
 同名目录归属，不能覆盖其他插件。
 
 更新源码后，先用当前宿主的 `codex plugin marketplace list --json` 核对 marketplace
-和源目录；为插件 manifest 更新版本（本次为 `0.4.3`），再通过正式
+和源目录；为插件 manifest 更新版本（本次为 `0.4.4`），再通过正式
 `codex plugin add worker-routing@MARKETPLACE --json` 重装。宿主若提供 bundled authoring
 helpers，也可用它们验证 marketplace / 更新 cachebuster；不要假设旧 helper 路径仍存在。
 不要热改 installed cache。安装后核对版本与源文件，并用新的主 session 验收 discovery。
@@ -70,6 +70,12 @@ adapter、提交工单或写 state。已有调查转实施的续做需按当前�
 status/cancel/close 恢复能力；不要盲改 hash 或恢复已撤回的权限。确认原 writer 停止、保留
 成果后，再为剩余责任建立获准会话。历史 receipts 不重算；以前的 completed 记录不能据此
 被宣称已经重新验证。新超时/取消规则只影响升级后的执行。
+
+0.4.4 将可选 ACP integration 从 `acpx@0.15.1` 升级并固定至 `acpx@0.26.0`，支持
+`agentProcessEnvAllow` 子进程环境白名单、`EXEC_DISABLED` 运行码、按 `requestId` 提取的
+单轮用量和已完成的压缩计数。使用单轮 handle 时，请用同一版本的 `cancel --request`
+核对目标轮次。升级时在 `integrations/acpx/` 运行 `npm ci --ignore-scripts` 复现锁依赖，
+并按上文正式重装 plugin。既有 `routes.json`、binding 与历史回执保持兼容。
 
 0.4.3 增加 exact session/workspace 锁检查与恢复，需同时更新 canonical source 和 plugin
 instructions。机械恢复只限同 host 的旧 boot 或完整失败启动且 owner 已停止；同 boot 的

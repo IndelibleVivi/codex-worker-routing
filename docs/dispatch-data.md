@@ -17,7 +17,7 @@ receipts. See [storage management](storage-management.en.md).
 | Source, relative to private `stateDir` | Meaning |
 | --- | --- |
 | `bindings/<session>/binding.json` | Existing responsibility identity and lifecycle; optional `active_turn` records a started request without a terminal receipt. Optional `dispatch` metadata binds a short title and category. |
-| `bindings/<session>/receipts/<request>.json` | Runtime outcome, timestamps, cleanup and adapter-reported cumulative session usage. Additive `observations` retain structured runtime codes. Diagnostic files are excluded. |
+| `bindings/<session>/receipts/<request>.json` | Runtime outcome, timestamps, cleanup, bounded `adapter_reported_turn_usage` and adapter-reported cumulative session usage. Additive `observations` retain structured runtime codes. Diagnostic files are excluded. |
 | `requests/<session>/<request>.order.txt` | JSON envelope `cwr.dispatch.order/1` with the submitted work-order `text`. Retained locally for new run/continue commands; never added to an export. |
 | `dashboard-preferences.json` | Only `{theme, language, timeZone}` display preferences; authenticated local PUT, 1 KiB input limit. |
 | `events/<session>/<event>.json` | Append-only coordinator annotation `cwr.dispatch.event/1`. |
@@ -190,20 +190,35 @@ be fewer than the headline's active responsibilities. Individual trails are unde
 **Sessions**. Route timing is the median elapsed time of valid in-period receipt pairs;
 these are unmatched tasks, so the display is not a model-performance ranking.
 
-## Cumulative usage accounting
+## Per-turn and cumulative usage accounting
 
-Adapter usage is a session-cumulative observation, not a per-turn amount. Snapshots
-100 → 180 → 250 count as 250 over all time, never 530. For a bounded period:
+Receipts from `acpx@0.26.0` may record both `adapter_reported_turn_usage` (scoped to the
+turn's `requestId`, including `cachedReadTokens` and `cachedWriteTokens` when reported, also
+projected as `turn_usage` on `detail.turns`) and session-level cumulative usage.
+When no turn crosses the boundary and every in-window receipt for a session carries
+`adapter_reported_turn_usage.totalTokens`, Dispatch sums those values directly.
+This works across missing pre-boundary baselines, counter resets and overwrites.
+
+A per-turn field (even null) or `adapter_reported_per_request_usage_omitted: true` anywhere
+in the visible history, including before the window, means a session snapshot may hold the
+latest reported turn alone. If any in-window turn then lacks a per-turn total, Dispatch
+reports `usage_unknown` for the session and keeps it in the denominator. This also applies
+across upgrades. Individual reported values remain available in the details.
+
+Only histories without either marker use legacy cumulative deltas. Over the full session,
+`100 → 180 → 250` contributes `250`.
 
 - A session created inside the period starts from zero.
 - An older session requires the last pre-boundary receipt's total as its baseline.
-  100 before the boundary → 250 inside contributes 150.
+  `100` before the boundary → `250` inside contributes `150`.
 - A turn straddling the boundary cannot be split and makes that session's period
-  usage unknown, even when an older baseline exists.
-- A decreasing/reset counter, unknown baseline, or missing final total makes usage
-  unknown. A later valid cumulative snapshot can bridge a missing intermediate one.
-- Input/output/thought components use their own known endpoint deltas; missing
-  components stay null. Known zero remains zero. Future snapshots are ignored.
+  usage unknown under both per-turn and cumulative accounting, even when an older baseline exists.
+- A decreasing/reset counter, unknown baseline, or missing final total makes cumulative
+  fallback usage unknown. A later valid cumulative snapshot can bridge a missing intermediate one.
+- Input/output/thought components follow the method used for the total. Each component
+  requires either complete per-turn values or known, nondecreasing cumulative endpoints
+  under the respective method. Missing components stay null. Known zero remains zero.
+  Future snapshots are ignored.
 
 `usage_total_sessions` is the number of displayed responsibilities with receipts in
 this period; event-only responsibilities do not enter this denominator.
@@ -247,8 +262,8 @@ per reader. `activity` carries `date`, turn count, unique active responsibility 
 `session_ids` and `created_session_ids`; creation ids are in-window only. Date drill-through
 consumes those exact ids.
 
-New receipts may carry `observations: {coverage,events,omitted}`. Current acpx 0.15.1 only
-exposes typed runtime error codes (`code`, `detail_code`, `retryable`) with source, request
+New receipts may carry `observations: {coverage,events,omitted}`. Current acpx 0.26.0 only
+exposes typed runtime error codes (`code`, `detail_code`, `retryable`, including `EXEC_DISABLED`) with source, request
 and UTC time; coverage is `runtime_codes_only` or `none`. No provider HTTP status or retry
 event is available. Neither numeric JSON-RPC codes nor prose are promoted to HTTP 429.
 Unsupported HTTP/retry fields are excluded from normalization. Snapshot `runtime_notes`

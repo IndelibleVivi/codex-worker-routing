@@ -2,7 +2,7 @@
 
 [English](acp-integration.en.md) | 中文
 
-状态：可选接入已实现；`acpx@0.15.1` 的公开 runtime API 已通过合成 ACP server
+状态：可选接入已实现；`acpx@0.26.0` 的公开 runtime API 已通过合成 ACP server
 联调。真实 adapter、模型、provider、账号和本机上下文边界仍由各 operator 单独验收。
 共同调度 skill 先尊重 operator 已选的执行通道；原生工具、SessionStart hook 和 installer 不变。
 
@@ -34,7 +34,7 @@ provider 当前按 Responses wire format 发请求，一个只讲 `/chat/complet
 
 ## 实现选择
 
-选择公开 `acpx/runtime` API，固定顶层依赖为 `0.15.1`。调用 `ensureSession`、
+选择公开 `acpx/runtime` API，固定顶层依赖为 `0.26.0`。调用 `ensureSession`、
 `startTurn`、`getStatus`、`close` 与公开 handle decoder，不读取私有模块、不解析 ANSI 输出。
 原生路径保持直接调用宿主工具，避免不同后端取消/关闭/续做语义被强行等同。
 
@@ -62,7 +62,7 @@ cwr-acp 使用阻塞 CLI。它没有独立后台服务；没有完成后自动�
 - `src/batch.mjs`：有限依赖图 CLI 子进程、批次本地资源准入、确切前项报告/artifact 绑定、
   waiting/blocked 状态、启动前 batch handle 与受预算约束的 compact 读取；完整旧终态默认保留。
 - `src/dependencies.mjs`：仅做启动前图校验，不启动任何进程。
-- `src/verify.mjs`：协调者确认的 argv 检查、任务环境、预算和证据新鲜度；不执行报告命令。
+- `src/verify.mjs`：内部任务范围验收辅助模块（`runAcceptanceCheck` / `freshness`），负责协调者确认的 argv 检查、独立环境、预算与证据新鲜度；目前仅由测试与外层反馈实验套件调用，不暴露独立 CLI 子命令，也绝不执行报告中的命令。
 - `test/*.test.mjs`：可无依赖运行的接入层测试；runtime 使用明确标记的合约替身。
 - `test/real-acpx.integration.mjs`：实际加载 acpx 包并启动合成 ACP 子进程的联调测试。
 - `test/fixture-acp-agent.mjs`：无模型、无账号、无网络的 ACP 夹具。
@@ -82,7 +82,7 @@ node src/cli.mjs --help
 
 目标系统为 macOS、Linux，以及本机固定卷上的 Windows。Node.js 至少 22.13。
 仓库保留已验证的 `package-lock.json`；安装使用 `npm ci` 复现该依赖图。
-任何 top-level acpx 版本偏离 0.15.1 都会被入口拒绝；升级需要重新跑联调。
+任何 top-level acpx 版本偏离 0.26.0 都会被入口拒绝；升级需要重新跑联调。
 
 配置放在 Git 外，文件权限 0600。可参考 `examples/routes.example.json`。
 例子默认 disabled，所有路径均为合成占位。必须替换为真实绝对路径；不在运行中自动安装 CLI。
@@ -121,6 +121,9 @@ Windows 是第三类受支持平台，但只声明已实现且可回归的能力
   值），因为启动子进程与 acpx 解析命令需要它们；这些变量来自环境而非 route 配置，不含凭据。
 - passEnv 的环境名在 Windows 上按大小写不敏感校验与保留，`home`、`userprofile`、`path`、
   `comspec`、`appdata` 等写法同样被拒绝，也不会覆盖 worker home 的 `USERPROFILE`。
+- `acpx@0.26.0` 通过 Windows PowerShell 的 `Get-CimInstance` 查询子进程。为避免新
+  profile 扫描模块时耗尽初始化时限，CLI 默认把 `PSModulePath` 指向系统的 `CimCmdlets`
+  目录。只有路由通过 `passEnv` 显式指定该变量时，CLI 和 adapter 才会使用操作者的值。
 - Windows 没有 POSIX mode 位，Node 报告的是 0666/0444 这类合成值。cwr-acp 在 Windows 上不读取
   也不验证 NTFS ACL，也不检查 stateDir/workerHome 是否位于用户 profile 之下；它仍然拒绝
   symlink/junction 与 hardlink，并保留“打开后再比较文件身份”的检查。因此操作者必须自行把私有
@@ -225,7 +228,7 @@ node "$ENTRY" continue --config "$CONFIG" --session UUID \
   --file /absolute/implementation-order.md --permissions full
 
 node "$ENTRY" status --config "$CONFIG" --session UUID
-node "$ENTRY" cancel --config "$CONFIG" --session UUID
+node "$ENTRY" cancel --config "$CONFIG" --session UUID --request REQUEST_ID
 
 # 对 exact session/workspace 锁对做只读检查
 node "$ENTRY" recover --config "$CONFIG" --session UUID
@@ -240,7 +243,18 @@ node "$ENTRY" close --config "$CONFIG" --session UUID
 node "$ENTRY" record --config "$CONFIG" --session UUID --file /absolute/event.json
 ```
 
-`cancel` 写入当前 operation nonce 对应的取消请求，运行进程每 200ms 检查本地控制邮箱。
+长任务可以给 `run` 或 `continue` 加 `--start-handle FILE`，每一轮都使用新的私有路径。
+CLI 拿到两把锁后、建立 adapter 连接前尝试原子写入 `session_id` 和 `request_id`。
+`locks_held` 只表示已经拿锁。文件写入失败时单轮仍会继续，缺少文件或读到旧文件时应核对
+原命令，不能据此重发工单。`batch` 自己的批次 handle 写入失败则会在启动子任务前退出。
+
+取消前先核对 `status` 的 `session_id` 与 `active_request.request_id`。`cancel --request`
+要求当前锁的 session 和 request 与两项 ID 一致，过期时拒绝写入。省略 `--request`
+会请求取消当前 session 的锁持有者，可能命中下一轮。批次还核对所启动子进程的 PID。
+新操作按 nonce 隔离取消邮箱，旧版在途操作仍使用原锁目录里的邮箱，直至这些操作结束。
+升级期间，0.4.4 的 worker 也接收 0.4.3 的 CLI 或 batch 写入旧邮箱的请求，只有
+nonce 与当前操作匹配时才会取消。需要按轮次取消时请使用 0.4.4 的控制命令。
+运行进程每 200ms 检查本地控制邮箱。在取消和清理完成前，保持同一 session 串行。
 它是本地控制实现，不要求主模型反复读取 worker 状态。回执中 `stopped:false` 明确表示
 只确认发出请求；要等执行命令返回终态与清理结果。Ctrl+C 和 SIGTERM 也请求合作取消。
 `close` 关闭工作责任，保留历史；活跃或清理未确认时拒绝关闭。
@@ -266,8 +280,10 @@ workerHome/stateDir 根可使用系统祖先目录的规范路径，但根自身
 这些检查降低意外链接/竞争造成的破坏，不构成抵御同 UID 恶意进程的完整文件系统隔离。
 
 CLI 清理自己的环境后才 import acpx；保留 PATH 与固定 locale，重设 HOME/XDG/CODEX_HOME/
-CLAUDE_CONFIG_DIR/TMPDIR，只额外传入 passEnv 明示的变量。宿主 shell、Codex 环境不被改变。
+CLAUDE_CONFIG_DIR/TMPDIR，只额外传入 passEnv 明示的变量，并通过 `agentProcessEnvAllow`
+向 `acpx` 传递同一完整隔离白名单作为子进程纵深防御。宿主 shell、Codex 环境不被改变。
 Windows 上另外重设 TEMP/TMP/APPDATA/LOCALAPPDATA，并保留 COMSPEC/PATHEXT/SystemRoot。
+上文所述的 `PSModulePath` 默认值仅供 CLI 查询进程使用。
 HOME 分离不限制绝对路径访问、Keychain 或原 CLI 自己的原生工具。
 项目 AGENTS、agent 内置配置与本地工具也必须按真实 profile 验收。
 
@@ -381,7 +397,7 @@ transport 状态描述保存的观察，不是一次新的连接探测。独立�
 activity 不回收锁、不确认 writer 停止。status 只读本轮 exact 快照，核对 session、route、
 execution fingerprint、saved handle 与开始时间，不扫描猜测较新文件，也不修复丢失或损坏的状态。
 
-固定的 **acpx 0.15.1** 中，public runtime 的事件 iterator 与 acpx CLI 的 `SessionEventWriter`
+固定的 **acpx 0.26.0** 中，public runtime 的事件 iterator 与 acpx CLI 的 `SessionEventWriter`
 是两条路径。runtime 事件正常到达时，保存记录仍可能是 `last_seq: 0`，而 `event_log.active_path`
 所指 stream 文件不存在；两者都不是 CWR queued/liveness 证据。真实包 regression 使用合成
 ACP 进程持续发送 reasoning/tool 更新、暂不返回 assistant final，并由第二个 CLI 进程验证
@@ -400,9 +416,18 @@ runtime finalization。这是整轮 hard deadline，text/tool/status 事件不�
 prompt 确认时，后三项为 null，不能据此断言未发送。
 
 回执的 `activity` 在终态决定时、取消与清理之前冻结，只保留 `observed_at`、`event_count`、
-`first_event_at`、`last_event_at`、固定枚举 `last_event_type` 与 `last_event_age_ms`。
-类型为 `text_delta`、`status`、`tool_call`、`done`、`error` 或 `other`，没有事件时各 event
-时间、类型与 age 为 null。它不保存 prompt、thought、tool payload、名称、路径或自由文本。
+`compaction_count`、`compaction_count_truncated`、`first_event_at`、`last_event_at`、固定枚举 `last_event_type` 与
+`last_event_age_ms`。类型为 `text_delta`、`status`、`tool_call`、`done`、`error` 或 `other`，
+没有事件时各 event 时间、类型与 age 为 null。它不保存 prompt、thought、tool payload、
+compaction 摘要/错误正文、名称、路径或自由文本。回执另按当前 `requestId` 从 `perRequest`
+记录有界的单轮 `adapter_reported_turn_usage`，不把历史 `perRequest` 全表倒进主上下文。
+漏报与跨版本的统计规则见[用量口径](dispatch-data.zh-CN.md#单轮优先与累计用量口径)。
+
+`compaction_count` 只计本轮 `compaction_update` 中已完成（`completed`）且有 ID 的压缩，
+同一 ID 只计一次。摘要分片、仅开始、失败和取消均不计。第 65 个不同的完成 ID 会使
+`compaction_count_truncated` 变为 true，此时显示的 64 是下限。旧活动记录没有这个标记时，
+`status` 将完成次数显示为 null。压缩 ID 和摘要不进入活动记录。
+
 age 是最后观察事件到冻结时的 monotonic 间隔，不是到 status 查询时的间隔。
 `activity.event_count` 是该冻结点的计数；原 `observed_event_count` 仍是停止消费前的总数，
 可包含后续收尾事件。这样可以辨认 hard deadline 附近仍有事件和较长时间未观察到事件；
@@ -478,6 +503,17 @@ owner/adapter PID 观察。只读检查按固定 acpx 的 disk schema 读取其 
 scheduler 或启动后的备用路线。
 
 ## 验收门
+
+### 0.4.4 `acpx@0.26.0` 升级与本地验证（2026-12-16）
+
+在 macOS 本机运行：`python3 -m unittest discover -s tests -p 'test_*.py'`（25 pass）、
+`python3 tests/native_context_probe.py --codex-bin "$(command -v codex)"`（对 `codex-cli 0.178.0`
+通过，无真实模型推理）、`cd integrations/acpx && npm ci --ignore-scripts && npm run check`
+（507 项，503 pass、4 项 Windows-only skip）。单测注入 `EXEC_DISABLED` 并检查
+`agentProcessEnvAllow` 的平台参数。`npm run test:acpx` 使用固定的 `acpx@0.26.0` 和合成 ACP
+子进程（22 项，20 pass、2 项 Windows-only skip），验证环境隔离、按请求取消、单轮用量
+漏报和已完成压缩的计数。站点构建校验通过 29 份公开文件。
+这组本地结果不替代 Windows/Linux CI 或真实外部 provider/adapter 的独立验收。
 
 ### Delivery 0.3.0 分层验收（2026-10-13）
 
@@ -569,14 +605,15 @@ exact route 单独完成。
 
 ## 上游依据
 
-查阅于 2026-09-15，针对 `openclaw/acpx` 的 `v0.15.1` 公共源码接口：
+查阅于 2026-09-15 针对 `openclaw/acpx` `v0.15.1`，并于 2026-12-16 复核 `v0.26.0` 的公共源码接口：
 
-- `src/runtime/public/contract.ts`：startTurn 的 events/result、权限与 lifecycle 接口。
+- `src/runtime/public/contract.ts`：startTurn 的 events/result、`AcpRuntimeCompaction`、per-request usage、权限与 lifecycle 接口。
 - `src/runtime.ts`：公开 runtime/store 与 handle decoder exports。
-- `src/runtime/engine/manager.ts`：persistent 恢复、保存 handle、连接清理与保留会话的边界。
+- `src/runtime/engine/manager.ts`：persistent 恢复、保存 handle、10 秒取消兜底、连接清理与保留会话的边界。
 - `src/runtime/engine/reuse-policy.ts`：session 复用条件。
+- `src/acp/inherited-env.ts`：`agentProcessEnvAllow` 的内置必需变量与白名单边界。
 - `src/acp/client-process.ts`：argv identity。
 
-源码地址形式为 `https://github.com/openclaw/acpx/blob/v0.15.1/<path>`。
+源码地址形式为 `https://github.com/openclaw/acpx/blob/v0.26.0/<path>`。
 本实现调用依赖的公共 API，没有复制上游引擎代码。acpx 依赖保留其自身许可；新增
 integrations/plugins 代码沿用根 `LICENSING.md` 的 SUL-1.0，本文沿用其文档许可。

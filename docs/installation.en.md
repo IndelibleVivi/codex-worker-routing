@@ -14,7 +14,7 @@ do not overwrite another plugin.
 
 After updating source, inspect the marketplace and source directory through the current
 host's `codex plugin marketplace list --json`. Update the plugin manifest version
-(`0.4.3` for this update), then reinstall through
+(`0.4.4` for this update), then reinstall through
 `codex plugin add worker-routing@MARKETPLACE --json`. If the host provides bundled
 authoring helpers, they can verify the marketplace or update the cachebuster; do not
 assume an old helper path still exists. Never edit an installed cache in place. Check
@@ -84,6 +84,15 @@ authority; category is not permission. This requires no changes to providers, de
 workspace authorization or private context isolation rules.
 
 New bindings use versioned execution identity with current cwd and permission checks.
+Version 0.4.4 upgrades and pins the optional ACP integration from `acpx@0.15.1` to
+`acpx@0.26.0` (adding child-env `agentProcessEnvAllow`, `EXEC_DISABLED` runtime code
+recording, bounded per-turn `adapter_reported_turn_usage`, and payload-free
+`compaction_count` tracking for completed compactions). When using a single-turn handle,
+use `cancel --request` from the same version to target that turn. Run
+`npm ci --ignore-scripts` inside `integrations/acpx/` to install the refreshed lockfile
+and reinstall the plugin through the normal flow above.
+Existing `routes.json` files, bindings, and historical receipts remain compatible.
+
 Version 0.4.3 adds exact session/workspace lock inspection and recovery; update both
 canonical source and plugin instructions. Mechanical recovery requires a prior boot on the
 same verified host or complete failed-spawn evidence and a stopped owner. The agent owns

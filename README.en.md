@@ -18,7 +18,7 @@ is enough to start; tiny, nearly finished or solo work stays direct.
 
 ## 0.4 series: what changed
 
-Current source version: 0.4.3. Routing is provided by an instruction-only plugin; the
+Current source version: 0.4.4. Routing is provided by an instruction-only plugin; the
 optional ACP integration connects a registered external coding agent through `acpx/runtime`;
 and the optional main-session integration uses a native `SessionStart` hook to load local
 private instructions automatically. There is no additional MCP server, job database,
@@ -33,7 +33,8 @@ from component wiring to a worker that carries one whole responsibility end to e
 | Finite batches | `prepare` turns one coordinator-authored spec into per-item orders and a manifest; `batch` runs a finite dependency graph in separate CLI processes with exact predecessor report/artifact bindings, `--start-handle` publishes the batch identity before launch and `--compact` gives a bounded paged terminal; `collect --job` expands one full record and `--impacts` one job's decision impacts. No global scheduler or job database. |
 | Evidence boundaries | A worker declaration is a candidate, not acceptance; verification executes only task-confirmed checks, and never executes commands taken from a report. |
 | Durable ACP authority | Every run/continue re-checks explicit per-turn permissions; recovery binds the exact session and receipt; configured fallback is pre-launch only. |
-| Live ACP status | `status` exposes the current phase and a durable, payload-free activity snapshot while the worker is running. Missing activity stays explicit; host consumers use CWR's phase instead of inferring a queue from acpx `last_seq`. |
+| Live ACP status | `status` exposes the current phase and a durable, payload-free activity snapshot. Missing activity stays explicit. Hosts use CWR's phase instead of inferring a queue from acpx `last_seq`. `compaction_count` counts completed compactions and flags truncation. For long turns, save the session and request IDs with `--start-handle`, verify them and target the turn with `cancel --request`. |
+| ACP env & metering | The CLI scrubs the environment and passes `agentProcessEnvAllow` to `acpx`. Receipts extract bounded `adapter_reported_turn_usage` by `requestId` without copying the request history. Missing per-turn totals leave that task’s usage unknown for the window. |
 
 ## How a task flows
 
@@ -75,11 +76,12 @@ you retain integration and final delivery.
 
 `全权接住` and `从头做到位` permit internal delegation; `solo`, `亲自做`, and `别派小弟` keep the
 main agent executing. Tiny work, nearly finished work, or work whose handover cost is too high
-is completed directly as well. Delegation protects the complete result, its quality and the
-applicable permissions first, then aims to reduce execution work on the main subscription without
-sacrificing those three, while keeping end-to-end duration and coordinator rework under
-control. Model and provider names stay in operator configuration; the plugin keeps no
-leaderboards, price lookups, or evaluation matrices.
+is completed directly as well. Delegation protects the complete result, clean context
+boundaries, execution quality and applicable permissions first, while keeping end-to-end
+duration and coordinator rework under control — whether coordinating external executors,
+hosts with native subagents/swarms, or offloading main-subscription turns and quota. Model
+and provider names stay in operator configuration; the plugin keeps no leaderboards, price
+lookups, or evaluation matrices.
 
 ## Delivery, batches and recovery
 
@@ -165,9 +167,10 @@ themes (sage cat, oat bunny, mist puppy, lilac bear) whose colours apply to the 
 while the companion appears on the overview sticker and the share seal. Theme, language and
 timezone are the only writeable display preferences, saved outside Git; Storage separately
 offers explicit cleanup plans and confirmed application. The dashboard is loopback-only
-and on demand, with no analytics or extra frontend dependency. Cumulative tokens are
-deduplicated with explicit coverage, missing data stays unknown, and observed workload is not
-an estimate of Codex quota saved. Commands, the export allowlist and the data contract are in
+and on demand, with no analytics or extra frontend dependency. In-window per-turn totals
+are summed when every turn reports them and none spans the boundary. Only histories
+with cumulative snapshots alone use deltas. Coverage shows how much can be attributed.
+Observed workload cannot establish Codex quota savings. Commands, the export allowlist and the data contract are in
 the [Dispatch guide](docs/dispatch.en.md).
 
 Storage groups disk usage by worker home and category, distinguishing logical size from
@@ -256,8 +259,9 @@ and cannot replace acceptance with an actual provider and actual engineering exe
 itself may still try to fetch public plugin metadata, so the process is not guaranteed to be
 fully offline.
 
-The initial native compatibility basis is Codex `0.154.0-alpha.6.2`. The ACP integration is
-pinned and verified against `acpx@0.15.1` and requires Node.js 22.13 or newer. The real schema
+The initial native compatibility basis is Codex `0.154.0-alpha.6.2` (re-verified on
+`codex-cli 0.178.0`). The ACP integration is pinned and verified against `acpx@0.26.0` and
+requires Node.js 22.13 or newer. The real schema
 and adapter capabilities still govern at call time, and older CLIs or other hosts may not
 provide the same fields. See [input boundaries](docs/context.en.md) and the
 [ACP integration guide](docs/acp-integration.en.md) for more limitations.
