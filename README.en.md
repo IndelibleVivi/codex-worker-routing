@@ -18,7 +18,7 @@ is enough to start; tiny, nearly finished or solo work stays direct.
 
 ## 0.4 series: what changed
 
-This checkout contains plugin 0.4.5 and optional ACP integration 0.4.4.
+This checkout contains version 0.4.5 of both the plugin and the optional ACP integration.
 Routing is provided by an instruction-only plugin; the
 optional ACP integration connects a registered external coding agent through `acpx/runtime`;
 and the optional main-session integration uses a native `SessionStart` hook to load local

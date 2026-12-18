@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createProcessEvidence, descendantsOf, identityKey } from '../src/process-evidence.mjs';
 import { fixture, sleep } from './helpers.mjs';
@@ -64,6 +64,25 @@ test('Linux process inspection tolerates exit during a stat read and still rejec
   }
   failure = 'EIO';
   await assert.rejects(evidence.snapshot(), { code: 'EIO' });
+});
+
+test('macOS process start identity is independent of the caller locale', { skip: process.platform !== 'darwin' }, () => {
+  const start = execFileSync('/bin/ps', ['-p', String(process.pid), '-o', 'lstart='], {
+    encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' },
+  }).trim().replace(/\s+/g, ' ');
+  const probe = `
+    import { createProcessEvidence } from './src/process-evidence.mjs';
+    const owner = await createProcessEvidence().identity(process.ppid);
+    console.log(JSON.stringify({ owner, locale: process.env.LC_ALL }));
+  `;
+  const locale = 'zh_CN.UTF-8';
+  const result = execFileSync(process.execPath, ['--input-type=module', '-e', probe], {
+    cwd: new URL('..', import.meta.url), encoding: 'utf8',
+    env: { ...process.env, LANG: locale, LC_TIME: 'fr_FR.UTF-8', LC_ALL: locale },
+  });
+  const { owner, locale: callerLocale } = JSON.parse(result);
+  assert.equal(identityKey(owner), `${process.pid}:${start}`);
+  assert.equal(callerLocale, locale);
 });
 
 test('real process inspector distinguishes same-boot live identity from exit and PID reuse', { skip: !['darwin', 'linux'].includes(process.platform) }, async t => {

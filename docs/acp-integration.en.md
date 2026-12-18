@@ -342,9 +342,9 @@ Before cancelling, match `session_id` and `active_request.request_id` in `status
 rejected. Omitting `--request` targets the current session owner and can affect a later
 turn. The batch runner also verifies the child PID. New operations have separate
 mailboxes keyed by nonce. Older operations keep their lock-directory mailbox until
-they finish. During an upgrade, a 0.4.4 worker also accepts a signal from a 0.4.3
+they finish. During an upgrade, workers on 0.4.4 and 0.4.5 also accept a signal from a 0.4.3
 CLI or batch parent in that older mailbox when its nonce matches the current operation.
-Use the 0.4.4 CLI for request-specific cancellation. Serialize the session through
+Use CLI 0.4.4 or later for request-specific cancellation. Serialize the session through
 cancellation and cleanup.
 The running process checks the local control mailbox every 200ms. It is a local control
 implementation and does not require the main model to repeatedly read worker state. A
@@ -634,6 +634,12 @@ empty process group, absent census row or elapsed time alone is insufficient. Or
 Codex tools can start their own sessions/process groups, so same-boot postlaunch work
 still requires coordinator reconciliation. Windows has no supported host process
 inspector here: normal execution remains available, while lock recovery fails closed.
+
+On macOS, the 0.4.5 ACP integration sets `LC_ALL=C` only for the `/bin/ps` subprocess.
+This lets `status` and `recover` compare process start times across locales. If an
+older lock contains a localized start time that cannot be compared and the PID is
+still present on the same boot, `status` reports `owner_identity: "unavailable"`
+and recovery keeps the locks in place.
 
 On Linux, a process can exit while the CLI reads `/proc/<pid>/stat`. The inspector
 skips that row on `ENOENT` or `ESRCH` and continues checking the other processes.

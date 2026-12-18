@@ -96,6 +96,7 @@ async function darwinSnapshot() {
   try {
     const { stdout } = await exec('/bin/ps', ['-axo', 'pid=,ppid=,pgid=,lstart='], {
       timeout: 5000, maxBuffer: MAX_PROCESS_TABLE_BYTES,
+      env: { ...process.env, LC_ALL: 'C' },
     });
     return parseDarwinRows(stdout);
   } catch (error) {
@@ -178,4 +179,15 @@ export function identityKey(identity) {
       !Number.isSafeInteger(identity.pid) || typeof identity.start !== 'string')
     return null;
   return `${identity.pid}:${identity.start}`;
+}
+
+// Older macOS records can contain a localized five-field lstart. A different
+// spelling of the same date cannot establish that a PID has been reused.
+const DARWIN_C_START = /^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/;
+
+export function verifiedIdentityKey(identity, boot) {
+  const key = identityKey(identity);
+  if (!key || !identity.start || identity.start.startsWith('unverified:')) return null;
+  if (boot?.startsWith('darwin:') && !DARWIN_C_START.test(identity.start)) return null;
+  return key;
 }

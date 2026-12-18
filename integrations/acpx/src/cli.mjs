@@ -16,7 +16,7 @@ import { inventoryStorage, planStorage, applyStoragePlan, createScratch, loadScr
   newScratchLocation, scratchRenderEnvironment } from './storage.mjs';
 import { createAdmissionOwner, initializeLifecycleJournal, createLifecycleJournal,
   acquireOperationLocks, inspectLockRecovery, recoverExactLockPair, discoverWorkspaceLockOwner } from './lock-recovery.mjs';
-import { defaultProcessEvidence, identityKey } from './process-evidence.mjs';
+import { defaultProcessEvidence, verifiedIdentityKey } from './process-evidence.mjs';
 
 
 // Property tables for the argument parser. `flags` take no value; `values` take
@@ -389,12 +389,11 @@ async function statusOwnerIdentity(owner, processEvidence) {
     processEvidence.boot(), processEvidence.identity(owner.pid),
     typeof processEvidence.host === 'function' ? processEvidence.host() : Promise.resolve(null),
   ]);
-  const verifiedIdentity = value => typeof value?.start === 'string' && value.start && !value.start.startsWith('unverified:') ? identityKey(value) : null;
   const expectedBoot = typeof owner.boot === 'string' && !owner.boot.startsWith('unavailable:') ? owner.boot : null;
-  const expectedIdentity = owner.process?.pid === owner.pid ? verifiedIdentity(owner.process) : null;
+  const expectedIdentity = owner.process?.pid === owner.pid ? verifiedIdentityKey(owner.process, expectedBoot) : null;
   const expectedHost = owner.host?.schema === 'cwr.acp.host-identity/1' && typeof owner.host.digest === 'string' && /^[a-f0-9]{64}$/.test(owner.host.digest) ? owner.host.digest : null;
   const actualBoot = boot.status === 'fulfilled' && typeof boot.value === 'string' ? boot.value : null;
-  const actualIdentity = identity.status === 'fulfilled' ? verifiedIdentity(identity.value) : null;
+  const actualIdentity = identity.status === 'fulfilled' ? verifiedIdentityKey(identity.value, actualBoot) : null;
   const actualHost = host.status === 'fulfilled' && typeof host.value === 'string' && /^[a-f0-9]{64}$/.test(host.value) ? host.value : null;
   if ((expectedBoot && actualBoot && expectedBoot !== actualBoot) ||
       (expectedIdentity && actualIdentity && expectedIdentity !== actualIdentity) ||

@@ -4,16 +4,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { main } from '../src/cli.mjs';
+import { localStatus, main } from '../src/cli.mjs';
 import { atomicJSON, digest, paths, readJSON } from '../src/state.mjs';
 import { createAdmissionOwner, initializeLifecycleJournal, createLifecycleJournal,
   inspectLockRecovery, recoverExactLockPair } from '../src/lock-recovery.mjs';
 import { fixture, fakeAcpx } from './helpers.mjs';
 
-async function stopped(t, { legacy = false, pending = false, failed = false } = {}) {
+async function stopped(t, {
+  legacy = false, pending = false, failed = false, boot, ownerPid = 700001, ownerStart = 'old-owner',
+} = {}) {
   const f = await fixture(); t.after(f.cleanup);
-  const evidence = f.processEvidence, ownerPid = 700001, adapterPid = 700002;
-  evidence.add(ownerPid, null, 'old-owner'); evidence.add(adapterPid, ownerPid, 'old-adapter');
+  const evidence = f.processEvidence, adapterPid = 700002;
+  if (boot) evidence.state.boot = boot;
+  evidence.add(ownerPid, null, ownerStart); evidence.add(adapterPid, ownerPid, 'old-adapter');
   const owner = legacy ? { nonce: randomUUID(), pid: ownerPid, session: f.binding.id,
     startedAt: new Date().toISOString() } : await createAdmissionOwner({
     session: f.binding.id, requestId: randomUUID(), cwd: f.cwd, route: 'worker',
@@ -48,6 +51,29 @@ for (const group of [null, 700001]) test(`live owner blocks pending admission wi
   const v = await inspect(f);
   assert.equal(v.condition, 'owner_live'); assert.equal(v.automatic_recovery, false);
   await assert.rejects(attest(f, v), { code: 'RECOVERY_BLOCKED' }); await noRecovery(f);
+});
+test('a localized macOS start saved before upgrade cannot prove PID reuse', async t => {
+  const f = await stopped(t, {
+    failed: true, boot: 'darwin:123.456', ownerPid: process.pid, ownerStart: 'P dec. 18 10:00:00 2026',
+  });
+  f.evidence.add(process.pid, null, 'Fri Dec 18 10:00:00 2026');
+  const view = await inspect(f);
+  assert.equal(view.automatic_recovery, false);
+  assert.equal(view.attestation_allowed, false);
+  assert.equal(view.condition, 'owner_live');
+  const status = await localStatus(f.config, f.binding, { processEvidence: f.evidence });
+  assert.equal(status.owner_identity, 'unavailable');
+  await assert.rejects(attest(f, view), { code: 'RECOVERY_BLOCKED' });
+  await noRecovery(f);
+});
+test('a canonical macOS start still distinguishes a reused PID after failed launch', async t => {
+  const f = await stopped(t, {
+    failed: true, boot: 'darwin:123.456', ownerStart: 'Fri Dec 18 10:00:00 2026',
+  });
+  f.evidence.add(f.ownerPid, null, 'Fri Dec 18 10:00:01 2026');
+  const view = await inspect(f);
+  assert.equal(view.automatic_recovery, true);
+  assert.equal(view.condition, 'prelaunch_interruption');
 });
 test('pending spawn outcome with a dead owner is never prelaunch proof', async t => {
   const f = await stopped(t, { pending: true });

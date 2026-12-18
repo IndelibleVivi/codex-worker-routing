@@ -16,7 +16,7 @@
 
 ## 0.4 系列：这次改变什么
 
-当前源码中，插件版本为 0.4.5，可选 ACP 集成版本为 0.4.4。调度由一个 instruction-only plugin 提供；可选 ACP integration 通过
+当前源码中的插件与可选 ACP 集成均为 0.4.5。调度由一个 instruction-only plugin 提供；可选 ACP integration 通过
 `acpx/runtime` 连接已登记的外部 coding agent；可选的主会话集成使用原生 `SessionStart` hook
 自动加载本机私人说明。没有额外 MCP、job database、provider proxy 或固定 planner/tester/reviewer
 流水线。0.4 系列把重点从组件接线移到「一个能端到端背起整块责任」的 worker。

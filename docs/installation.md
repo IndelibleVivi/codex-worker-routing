@@ -97,6 +97,10 @@ status/cancel/close 恢复能力；不要盲改 hash 或恢复已撤回的权限
 成果后，再为剩余责任建立获准会话。历史 receipts 不重算；以前的 completed 记录不能据此
 被宣称已经重新验证。新超时/取消规则只影响升级后的执行。
 
+在非英语环境的 Mac 上，如果活跃任务总是显示 `running_unverified`，请更新
+可选的 [ACP 集成](acp-integration.md#崩溃与失败)至 0.4.5。进程身份修复随
+`integrations/acpx/` 源码分发，插件 ZIP 只提供技能与配套资源。
+
 0.4.4 将可选 ACP integration 从 `acpx@0.15.1` 升级并固定至 `acpx@0.26.0`，支持
 `agentProcessEnvAllow` 子进程环境白名单、`EXEC_DISABLED` 运行码、按 `requestId` 提取的
 单轮用量和已完成的压缩计数。使用单轮 handle 时，请用同一版本的 `cancel --request`

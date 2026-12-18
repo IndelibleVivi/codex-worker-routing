@@ -112,6 +112,11 @@ writing state. Investigation-to-implementation continuations need `full` under c
 authority; category is not permission. This requires no changes to providers, default routes,
 workspace authorization or private context isolation rules.
 
+If active tasks consistently show `running_unverified` on a Mac with a non-English
+locale, update the optional [ACP integration](acp-integration.en.md#crashes-and-failures)
+to 0.4.5. The process identity fix ships in `integrations/acpx/`. The plugin ZIP
+contains the skills and their supporting files.
+
 New bindings use versioned execution identity with current cwd and permission checks.
 Version 0.4.4 upgrades and pins the optional ACP integration from `acpx@0.15.1` to
 `acpx@0.26.0` (adding child-env `agentProcessEnvAllow`, `EXEC_DISABLED` runtime code

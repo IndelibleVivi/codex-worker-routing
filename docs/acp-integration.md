@@ -252,8 +252,8 @@ CLI 拿到两把锁后、建立 adapter 连接前尝试原子写入 `session_id`
 要求当前锁的 session 和 request 与两项 ID 一致，过期时拒绝写入。省略 `--request`
 会请求取消当前 session 的锁持有者，可能命中下一轮。批次还核对所启动子进程的 PID。
 新操作按 nonce 隔离取消邮箱，旧版在途操作仍使用原锁目录里的邮箱，直至这些操作结束。
-升级期间，0.4.4 的 worker 也接收 0.4.3 的 CLI 或 batch 写入旧邮箱的请求，只有
-nonce 与当前操作匹配时才会取消。需要按轮次取消时请使用 0.4.4 的控制命令。
+升级期间，0.4.4 和 0.4.5 的 worker 也接收 0.4.3 的 CLI 或 batch 写入旧邮箱的请求，只有
+nonce 与当前操作匹配时才会取消。按轮次取消需要 0.4.4 或更高版本的控制命令。
 运行进程每 200ms 检查本地控制邮箱。在取消和清理完成前，保持同一 session 串行。
 它是本地控制实现，不要求主模型反复读取 worker 状态。回执中 `stopped:false` 明确表示
 只确认发出请求；要等执行命令返回终态与清理结果。Ctrl+C 和 SIGTERM 也请求合作取消。
@@ -474,6 +474,11 @@ status 从不修复或释放任何锁。
 单独 dead PID、空进程组、未命中的进程快照或经过的时间都不够。普通 Codex tool 可以另起
 session/process group，因此同 boot 的 postlaunch 任务仍需协调者核查。Windows 没有受支持的
 host process inspector，正常执行照常可用，当前版本的锁恢复保守阻断。
+
+在 macOS 上，ACP 0.4.5 只为读取进程信息的 `/bin/ps` 设置 `LC_ALL=C`，
+让 `status` 和 `recover` 在不同语言环境下都能比对同一种格式的启动时间。
+如果旧锁保存的本地化时间无法比对，且同一次开机中该 PID 仍存在，
+`status` 将 owner 身份标为 `unavailable`，恢复检查会阻止回收锁。
 
 在 Linux 上，进程可能在 CLI 读取 `/proc/<pid>/stat` 期间退出。遇到 `ENOENT` 或
 `ESRCH` 时，CLI 跳过该行，继续检查其余进程。权限错误仍会使整份快照不可用。

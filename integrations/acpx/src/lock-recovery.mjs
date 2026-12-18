@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { Fault, atomicJSON, digest, loadBinding, lock, paths, privateDir, readJSON, sessionId } from './state.mjs';
 import {
-  defaultProcessEvidence, descendantsOf, identityKey,
+  defaultProcessEvidence, descendantsOf, identityKey, verifiedIdentityKey,
 } from './process-evidence.mjs';
 
 export const OWNER_SCHEMA = 'cwr.acp.lock-owner/2';
@@ -440,11 +440,12 @@ function concreteLive(owner, parsed, snapshot) {
   const evidence = [];
   for (const identity of [owner.process, ...parsed.roots, ...parsed.observed]) {
     const current = snapshot.rows.find(row => row.pid === identity.pid);
-    if (current && (identity.start.startsWith('unverified:') || identityKey(current) === identityKey(identity)) &&
+    const savedKey = verifiedIdentityKey(identity, snapshot.boot);
+    if (current && (!savedKey || identityKey(current) === savedKey) &&
         !evidence.some(item => identityKey(item) === identityKey(current)))
       evidence.push({
         kind: identity === owner.process ? 'owner'
-          : parsed.roots.some(root => identityKey(root) === identityKey(current)) ? 'adapter_root' : 'observed_child',
+          : parsed.roots.includes(identity) ? 'adapter_root' : 'observed_child',
         pid: current.pid, start: current.start, process_group: current.process_group,
       });
   }
@@ -564,8 +565,9 @@ async function inspectPair({ config, id, binding, workspaceKey, processEvidence 
   const hostChanged = owner.host && currentHost && owner.host.digest !== currentHost;
   // An admission without its spawn outcome is pending, not prelaunch proof.
   // Only complete failed admissions plus the verified owner's death can qualify.
-  const ownerVerifiedStopped = snapshot.boot === owner.boot && processIdentity(owner.process) &&
-    !snapshot.rows.some(row => row.pid === owner.pid && identityKey(row) === identityKey(owner.process));
+  const ownerKey = verifiedIdentityKey(owner.process, owner.boot);
+  const ownerVerifiedStopped = snapshot.boot === owner.boot && ownerKey !== null &&
+    !snapshot.rows.some(row => row.pid === owner.pid && identityKey(row) === ownerKey);
   const prelaunch = sameHost && ownerVerifiedStopped && parsed.complete &&
     parsed.roots.length === 0 && journal?.records.length > 0 &&
     journal.records.every(record => ['admitted', 'spawn_failed'].includes(record.kind));
@@ -704,9 +706,10 @@ function claimLiveness(claim, snapshot) {
   if (!validClaim(claim) || snapshot.unavailable) return { dead: false, uncertain: true };
   if (claim.boot !== snapshot.boot) return { dead: true, uncertain: false };
   const current = snapshot.rows.find(row => row.pid === claim.owner.identity.pid);
+  const savedKey = verifiedIdentityKey(claim.owner.identity, claim.boot);
   return {
-    dead: !current || identityKey(current) !== identityKey(claim.owner.identity),
-    uncertain: false,
+    dead: !current || (savedKey !== null && identityKey(current) !== savedKey),
+    uncertain: Boolean(current && !savedKey),
   };
 }
 async function readClaims(dir) {
