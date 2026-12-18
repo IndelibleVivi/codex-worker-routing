@@ -15,57 +15,52 @@ if (process.platform === 'win32' && process.env.GITHUB_ACTIONS) test('Isolated W
  t.after(f.cleanup);
  const shell = path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
  const query = 'Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate';
- const systemKeys = ['SystemDrive','ProgramFiles','ProgramData','CommonProgramFiles','ProgramW6432','ALLUSERSPROFILE',
-  'COMPUTERNAME','OS','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','PROCESSOR_IDENTIFIER','ProgramFiles(x86)','CommonProgramFiles(x86)'];
- const accountKeys = ['HOMEDRIVE','HOMEPATH','USERNAME','USERDOMAIN','USERDOMAIN_ROAMINGPROFILE','LOGONSERVER','PUBLIC','SESSIONNAME'];
- const profileKeys = ['USERPROFILE','APPDATA','LOCALAPPDATA','TMP','TEMP'];
- const select = names => Object.fromEntries(names.filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
+ const modules=path.join(path.dirname(shell),'Modules');
+ const shared=path.join(process.env.ProgramFiles,'WindowsPowerShell','Modules');
+ const core=path.join(process.env.ProgramFiles,'PowerShell','7','Modules');
+ const commandMarkers = [
+  "$env:PSModulePath -split ';' | ForEach-Object {",
+  " if ($_ -like '*System32*WindowsPowerShell*Modules*') { 'inbox' }",
+  " elseif ($_ -like '*Program Files*WindowsPowerShell*Modules*') { 'shared' }",
+  " elseif ($_ -like '*PowerShell*7*Modules*') { 'core' }",
+  " else { 'other' }",
+  "}"
+ ].join('\n');
  async function run(name, extra={}, expression=query, timeout=2600) {
   const route = {...f.selection.route,workerHome:path.join(f.root,name)};
   await prepareHome(route);
   const env = {...buildEnvironment(route),...extra};
-  const command = ["$ErrorActionPreference = 'Stop'","'entered'",expression+" | ForEach-Object { 'row' }","'done'"].join('\n');
+  const command = ["$ErrorActionPreference = 'Stop'",commandMarkers,"'entered'",expression+" | ForEach-Object { 'row' }","'done'"].join('\n');
   const flags = ['-NoLogo','-NoProfile','-NonInteractive','-Command',command];
   return new Promise(resolve => {
    const start=Date.now(), progress={};
    const child=execFile(shell,flags,{env,timeout,windowsHide:true},(error,stdout,stderr)=>{
-    t.diagnostic(JSON.stringify({probe:name,ms:Date.now()-start,progress,rows:stdout.split('row').length-1,
+    t.diagnostic(JSON.stringify({probe:name,order:stdout.match(/inbox|shared|core|other/g),ms:Date.now()-start,progress,rows:stdout.split('row').length-1,
      err:stderr.length,code:error?.code,signal:error?.signal}));
     resolve(!error && Date.now()-start < 8000 && stdout.includes('row') && stdout.includes('done'));
    });
    child.stdout.on('data',data=>{
-    for (const key of ['entered','imported','row','done']) if(data.includes(key)) progress[key]??=Date.now()-start;
+    for (const key of ['entered','row','done']) if(data.includes(key)) progress[key]??=Date.now()-start;
    });
   });
  }
- const base=select([...systemKeys,...accountKeys,...profileKeys,'PSModulePath']);
- const modules=path.join(path.dirname(shell),'Modules');
- const systemModules=[path.join(process.env.ProgramFiles,'WindowsPowerShell','Modules'),modules].join(';');
- const ok=await run('isolated',{},query,8400);
- assert.ok(await run('standard',base,query,5000));
- let minimal=base;
- for (const keys of [profileKeys,accountKeys,systemKeys,['PSModulePath']]) {
-  const trial={...minimal};
-  for(const key of keys)delete trial[key];
-  if(await run('without-'+keys[0],trial))minimal=trial;
- }
- for (const key of Object.keys(minimal)) {
-  const trial={...minimal};
-  delete trial[key];
-  if(await run('drop-'+key,trial))minimal=trial;
- }
- t.diagnostic('minimal names '+Object.keys(minimal).join(','));
- await run('minimal',minimal);
- await run('shellModules',{...minimal,PSModulePath:modules});
- await run('systemModules',{...minimal,PSModulePath:systemModules});
- await run('systemModulesAlone',{PSModulePath:systemModules});
- await run('standardModulesAlone',select(['PSModulePath']));
- await run('standardSystem',select([...systemKeys,'PSModulePath']));
- await run('systemAndShell',{...select(systemKeys),PSModulePath:modules});
- await run('systemAndModules',{...select(systemKeys),PSModulePath:systemModules});
- await run('profileSystem',select([...systemKeys,...profileKeys]));
- await run('isolatedAgain');
- assert.ok(ok);
+ const probe = (name,paths) => run(name,{PSModulePath:paths.join(';')});
+ await probe('default',[process.env.PSModulePath]);
+ const systemFirst = await probe('systemFirst',[modules,shared]);
+ await probe('systemLast',[shared,modules]);
+ await probe('inbox',[modules]);
+ await probe('direct',[path.join(modules,'CimCmdlets')]);
+ await probe('explicit',[path.join(modules,'CimCmdlets'),modules]);
+ await probe('trailing',[modules+path.sep]);
+ await probe('posix',[modules.replaceAll(path.sep,'/')]);
+ await probe('coreAndSystem',[core,modules]);
+ await probe('coreOnly',[core]);
+ await probe('explicitSystem',[modules,core,shared]);
+ await probe('systemAndEmpty',[modules,f.root]);
+ await probe('zero',[f.root]);
+ await probe('systemFirstAgain',[modules,shared]);
+ const isolated=await run('isolated',{},query,8100);
+ assert.ok(isolated && systemFirst);
 });
 
 test('CLI parser refuses unknown/duplicate flags and unknown verbs',()=>{for(const a of [['forget'],['run','--route','x'],['status','--config','a','--session','b','--oops','x'],['status','--config','a','--config','b']])assert.throws(()=>parseArgs(a),{code:'USAGE'})});
