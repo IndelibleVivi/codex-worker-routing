@@ -16,7 +16,7 @@
 
 ## 0.4 系列：这次改变什么
 
-当前源码版本为 0.4.3。调度由一个 instruction-only plugin 提供；可选 ACP integration 通过
+当前源码版本为 0.4.4。调度由一个 instruction-only plugin 提供；可选 ACP integration 通过
 `acpx/runtime` 连接已登记的外部 coding agent；可选的主会话集成使用原生 `SessionStart` hook
 自动加载本机私人说明。没有额外 MCP、job database、provider proxy 或固定 planner/tester/reviewer
 流水线。0.4 系列把重点从组件接线移到「一个能端到端背起整块责任」的 worker。
@@ -29,7 +29,8 @@
 | 有限批次 | `prepare` 把一份主协调者撰写的 spec 机械生成逐条 order 与 manifest；`batch` 以单独的 CLI 进程执行有限依赖图，将确切前项报告/artifact 绑定到后续输入，`--start-handle` 在启动前给出本批 identity，`--compact` 给出有界分页终态；`collect --job` 展开单条完整记录，`--impacts` 展开该 job 的决策影响。没有全局 scheduler 或 job database。 |
 | 证据边界 | worker 声明只是候选，不是验收；只有任务确认的检查会执行，绝不执行来自报告的指令。 |
 | ACP 持久授权 | 每次 run/continue 都重查显式每轮权限；恢复绑定确切的 session 与回执；已配置的备用只在启动前触发。 |
-| ACP 实时状态 | worker 运行中，`status` 提供当前阶段与不含正文的持久活动快照。活动缺失会明确标示；宿主使用 CWR 的 phase，避免从 acpx `last_seq` 推断排队状态。 |
+| ACP 实时状态 | `status` 提供当前阶段和不含正文的持久活动快照，明确标记活动缺失。宿主根据 CWR 的 phase 判断阶段，避免从 acpx `last_seq` 推断排队。`compaction_count` 只计已完成的压缩，超出上限时标明截断。长任务可用 `--start-handle` 保存 session 和 request ID，核对后用 `cancel --request` 指定轮次。 |
+| ACP 环境与计量 | CLI 清理进程环境并向 `acpx` 传递 `agentProcessEnvAllow` 白名单。回执按 `requestId` 提取本轮 `adapter_reported_turn_usage`，不复制历史请求表。单轮漏报时，Dispatch 将该任务的时段用量标为未知。 |
 
 ## 一次任务怎样流动
 
@@ -65,8 +66,9 @@ flowchart TD
 ```
 
 `全权接住`、`从头做到位` 允许内部委派；`solo`、`亲自做`、`别派小弟` 保持主 agent 执行。
-微小、接近完成或交接成本过高的工作也直接完成。派工顺序是先保住完整结果、质量与权限，再在不牺牲
-这三者的前提下减少主订阅模型的执行消耗，同时控制端到端耗时与 coordinator 返工。模型与 provider
+微小、接近完成或交接成本过高的工作也直接完成。派工首先保住完整结果、清晰上下文边界、质量
+与权限，并控制端到端耗时与 coordinator 返工；无论协调外部执行器、自带原生子代理的宿主，
+还是分担主订阅模型的执行轮次与额度，都遵循同一套责任边界。模型与 provider
 名留在 operator 配置里，插件不做排行榜、价格查询或评测矩阵。
 
 ## 交付、批次与恢复
@@ -133,8 +135,8 @@ Home 显示聚合的按时间走势、route 分工、明确返修与 runtime not
 `worker-routing-THEME-LANGUAGE-FORMAT-DATE.ext`。面板提供四套纸张配色（鼠尾草猫、燕麦玫瑰兔、
 雾蓝奶油狗、薰衣草杏熊），配色应用到面板与图表，陪伴动物出现在首页标签与分享图圆章。主题、语言
 和时区是仅有的可写展示偏好，保存在 Git 外；Storage 另提供显式的清理计划与确认执行。派工台仅监听 loopback、按需运行，没有 analytics 或额外
-frontend dependency。累计 tokens 去重并标明用量覆盖率，缺少数据保持未知；观察到的工作量不是
-节省 Codex 额度的估算。命令、导出白名单与数据契约见[派工台使用指南](docs/dispatch.md)。
+frontend dependency。窗口内各轮用量齐全且没有跨界时直接求和。历史记录仅含累计快照时才取差值。
+覆盖率标明可归属的范围，已知工作量不能用来估算节省的 Codex 额度。命令、导出白名单与数据契约见[派工台使用指南](docs/dispatch.md)。
 
 「存储空间」按 worker home 与数据类型展示磁盘占用，区分逻辑大小和估算分配空间。
 CLI 的 `storage`、`storage-plan`、`storage-apply` 复用同一存储接口；预览不会删除数据，
@@ -208,7 +210,7 @@ npm run test:acpx
 完成后 interrupt。它不调用真实模型，也不能代替实际供应商与工程执行验收。Codex 自身可能仍尝试
 获取公共插件元数据，进程不保证完全离线。
 
-初始 native 兼容性依据为 Codex `0.154.0-alpha.6.2`；ACP integration 固定验证 `acpx@0.15.1`，
+初始 native 兼容性依据为 Codex `0.154.0-alpha.6.2`（已在 `codex-cli 0.178.0` 复测通过）；ACP integration 固定验证 `acpx@0.26.0`，
 要求 Node.js 22.13 或更高。调用时仍以真实 schema 与 adapter 能力为准，较旧的 CLI 或其他宿主
 未必提供相同字段。更多限制见[输入边界](docs/context.md)与[ACP integration](docs/acp-integration.md)。
 

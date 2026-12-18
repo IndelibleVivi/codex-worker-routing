@@ -16,7 +16,7 @@ Storage 的 inventory/plan/apply 是独立私有接口，不加入 Dispatch snap
 | 来源（相对于私有 `stateDir`） | 含义 |
 | --- | --- |
 | `bindings/<session>/binding.json` | 既有的责任身份与生命周期；可选 `active_turn` 记录一个已开始但尚无终态回执的请求。可选 `dispatch` 元数据绑定简短标题与类别。 |
-| `bindings/<session>/receipts/<request>.json` | 运行结果、时间戳、清理与 adapter 报告的会话累计用量。additive 的 `observations` 保留结构化 runtime 代码。诊断文件被排除。 |
+| `bindings/<session>/receipts/<request>.json` | 运行结果、时间戳、清理、有界的单轮 `adapter_reported_turn_usage` 与 adapter 报告的会话累计用量。additive 的 `observations` 保留结构化 runtime 代码。诊断文件被排除。 |
 | `requests/<session>/<request>.order.txt` | JSON 信封 `cwr.dispatch.order/1`，含已提交工单的 `text`。为本机新增的 run/continue 命令保留；绝不加入导出。 |
 | `dashboard-preferences.json` | 仅 `{theme, language, timeZone}` 展示偏好；本机认证 PUT，输入上限 1 KiB。 |
 | `events/<session>/<event>.json` | 只追加的协调者注记 `cwr.dispatch.event/1`。 |
@@ -161,19 +161,27 @@ Home 是聚合视图：时段总计、执行/新责任活动、精确比例的�
 **Sessions**。route 计时是时段内有效回执配对的时长中位数；这些是未配对的任务，
 因此该展示不是模型性能排名。
 
-## 累计用量口径
+## 单轮优先与累计用量口径
 
-adapter 用量是会话累计观察，而非每轮用量。快照 100 → 180 → 250 在全部时间内算作
-250，绝不是 530。对于有界时段：
+`acpx@0.26.0` 产出的回执可同时记录单轮 `adapter_reported_turn_usage`（按本轮 `requestId` 提取，
+上报时含 `cachedReadTokens` 与 `cachedWriteTokens`，并在 `detail.turns` 投影为 `turn_usage`）与
+会话级累计用量。当会话在时段内的每一轮都不跨边界且均带有 `adapter_reported_turn_usage.totalTokens`
+时，Dispatch 直接对这些单轮总量求和，从而在缺少边界前基线或重连后累计计数器重置/覆写时依然可归属。
+只要可见历史中出现过单轮字段（包括 null）或 `adapter_reported_per_request_usage_omitted: true`，
+会话快照就可能只是最近一次上报的单轮值。判断时也检查窗口前的回执。此时窗口内任一轮
+缺少单轮总量，整份责任的时段用量都记为 `usage_unknown`，保留在分母中。新旧回执混合
+也适用这一规则。各轮已知的值仍可在详情中查看。
+
+只有可见历史中没有这些标记时，才按旧版累计快照计算。全部时间内的 `100 → 180 → 250` 算作 `250`。
 
 - 在时段内创建的会话从零开始。
-- 更早的会话需要最后一条边界前回执的总量作为其基线。边界前 100 → 边界内 250
-  贡献 150。
-- 跨越边界的一轮无法拆分，使该会话的时段用量为未知，即使存在更早的基线。
-- 递减/重置的计数器、未知基线或缺失的最终总量都会使用量变为未知。之后一个有效的
+- 更早的会话需要最后一条边界前回执的总量作为其基线。边界前 `100` → 边界内 `250`
+  贡献 `150`。
+- 跨越边界的一轮无法拆分，无论单轮或累计口径都会使该会话的时段用量为未知，即使存在更早的基线。
+- 递减/重置的计数器、未知基线或缺失的最终总量都会使累计回退用量为未知。之后一个有效的
   累计快照可以桥接一个缺失的中间快照。
-- input/output/thought 分量使用各自已知的端点差值；缺失的分量保持 null。已知零仍是零。
-  未来快照被忽略。
+- input/output/thought 分量与总量使用同一口径。单轮求和要求该分量每轮都已知，累计差值要求
+  该分量的两端已知且没有倒退。缺失的分量保持 null。已知零仍是零。未来快照被忽略。
 
 `usage_total_sessions` 是本时段内有回执的所展示责任数；仅有事件的责任不进入该分母。
 `usage_sessions` 是有可归属总量的责任数。`external_tokens` 汇总这些已知总量，若无
@@ -214,8 +222,8 @@ Codex 项目身份。工作区探测按 reader 缓存。`activity` 携带 `date`
 活动责任数、`session_ids` 与 `created_session_ids`；创建 id 仅在窗口内。日期下钻
 消费这些确切的 id。
 
-新回执可携带 `observations: {coverage,events,omitted}`。当前 acpx 0.15.1 只暴露
-带类型的 runtime 错误码（`code`、`detail_code`、`retryable`），附来源、请求与 UTC
+新回执可携带 `observations: {coverage,events,omitted}`。当前 acpx 0.26.0 只暴露
+带类型的 runtime 错误码（`code`、`detail_code`、`retryable`，含 `EXEC_DISABLED`），附来源、请求与 UTC
 时间；coverage 为 `runtime_codes_only` 或 `none`。没有 provider HTTP 状态或重试事件
 可用。数值型 JSON-RPC 码与散文都不会被提升为 HTTP 429。不支持的 HTTP/重试字段从
 归一化中排除。快照 `runtime_notes` 统计窗口内的观察与会话；其零值

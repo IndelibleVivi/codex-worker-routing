@@ -152,6 +152,20 @@ test('REAL acpx plus spawned synthetic ACP process: restart, same session, clean
  assert.equal((await fs.stat(scratch)).isDirectory(),true,'closing alone never deletes scratch');
  assert.ok(await fs.readFile(path.join(f.selection.route.workerHome,'fixture-sessions.json'),'utf8'),'provider history is retained');
 });
+test('REAL acpx: the spawned adapter receives isolated homes and only the selected synthetic variable', async context => {
+ const fixtureState = await setup(context);
+ fixtureState.raw.routes.worker.passEnv = ['SYNTHETIC_PASS'];
+ await fs.writeFile(fixtureState.configFile, JSON.stringify(fixtureState.raw));
+ const child = await start(fixtureState, 'run', initial(fixtureState), cli, {
+  SYNTHETIC_PASS: 'fixture-allowed', SYNTHETIC_PRIVATE: 'fixture-private',
+ });
+ const result = await child.done;
+ assert.equal(result.code, 0, result.stderr);
+ const evidence = JSON.parse(result.receipt.output_excerpt);
+ assert.equal(evidence.homes_ok, true);
+ assert.equal(evidence.pass_env_ok, true);
+ assert.equal(evidence.main_marker_present, false);
+});
 test('REAL acpx: provider cannot load the old session, so no replacement prompt is issued',async t=>{
  const f=await setup(t);const a=await command(f,'run',initial(f));assert.equal(a.code,0,a.stderr);
  await fs.writeFile(path.join(f.selection.route.workerHome,'fixture-sessions.json'),'{}');
@@ -184,7 +198,12 @@ test('REAL acpx: cancelling a waiting turn yields a cancelled receipt and an idl
  },'the run never published a session lock');
  const audit=path.join(f.selection.route.workerHome,'fixture-audit.ndjson');
  await until(async()=>{const log=await fs.readFile(audit,'utf8').catch(()=>'');return log.includes('session/prompt')},'the adapter never received the prompt');
- const cancel=await command(f,'cancel',['--session',id]);
+ const status=await command(f,'status',['--session',id]);
+ const requestId=status.receipt.active_request.request_id;
+ const stale=await command(f,'cancel',['--session',id,'--request','00000000-0000-0000-0000-000000000000']);
+ assert.notEqual(stale.code,0);
+ assert.match(stale.stderr,/LOCK_CHANGED/);
+ const cancel=await command(f,'cancel',['--session',id,'--request',requestId]);
  assert.equal(cancel.code,0,cancel.stderr);assert.equal(cancel.receipt.cancel_requested,true);assert.equal(cancel.receipt.stopped,false);
  const a=await run.done;
  assert.equal(a.code,130,a.stderr);
@@ -616,4 +635,59 @@ test('REAL acpx: abrupt exit and a detached tool require reconciliation before o
  const closed=await command(f,'close',['--session',admitted.receipt.session_id]);assert.equal(closed.code,0,closed.stderr);
  const audit=(await fs.readFile(path.join(f.selection.route.workerHome,'fixture-audit.ndjson'),'utf8')).trim().split('\n').map(JSON.parse);
  assert.equal(audit.filter(x=>x.method==='session/prompt').length,3,'abandoned prompt, new prompt and continuation only');
+});
+
+test('REAL acpx 0.26: per-request usage and payload-free compaction count survive across run and continue', async t => {
+ const f = await setup(t);
+ await fs.writeFile(f.orderFile, 'FIXTURE_USAGE_COMPACTION');
+ const first = await command(f, 'run', initial(f));
+ assert.equal(first.code, 0, first.stderr);
+ assert.equal(first.receipt.runtime_status, 'completed');
+ assert.equal(first.receipt.cleanup, 'confirmed');
+ assert.deepEqual(first.receipt.adapter_reported_turn_usage, {
+  inputTokens: 10, outputTokens: 5, cachedReadTokens: 4, totalTokens: 15,
+ });
+ assert.equal(first.receipt.adapter_reported_per_request_usage_omitted, false);
+ assert.equal(first.receipt.activity.compaction_count, 1);
+
+ const second = await command(f, 'continue', ['--session', first.receipt.session_id, '--file', f.orderFile]);
+ assert.equal(second.code, 0, second.stderr);
+ assert.equal(second.receipt.runtime_status, 'completed');
+ assert.equal(second.receipt.cleanup, 'confirmed');
+ assert.deepEqual(second.receipt.adapter_reported_turn_usage, {
+  inputTokens: 20, outputTokens: 10, cachedReadTokens: 8, totalTokens: 30,
+ });
+ assert.equal(second.receipt.adapter_reported_session_usage.cumulative.totalTokens, 30);
+ assert.equal(second.receipt.adapter_reported_per_request_usage_omitted, true);
+ assert.equal(second.receipt.activity.compaction_count, 1);
+
+ const status = await command(f, 'status', ['--session', first.receipt.session_id]);
+ assert.equal(status.code, 0, status.stderr);
+ assert.equal(status.receipt.receipt_evidence.activity.compaction_count, 1);
+ assert.equal(status.receipt.receipt_evidence.activity.compaction_count_truncated, false);
+ assert.ok(!JSON.stringify({ first: first.receipt, second: second.receipt, status: status.receipt }).includes('PRIVATE_COMPACTION_'));
+
+ const stats = await command(f, 'stats', ['--json']);
+ assert.equal(stats.code, 0, stats.stderr);
+ assert.equal(stats.receipt.summary.external_tokens, 45);
+
+ await fs.writeFile(f.orderFile, 'Ordinary turn without usage');
+ const resume = ['--session', first.receipt.session_id, '--file', f.orderFile];
+ const third = await command(f, 'continue', resume);
+ assert.equal(third.code, 0, third.stderr);
+ assert.equal(third.receipt.adapter_reported_turn_usage, null);
+ assert.equal(third.receipt.adapter_reported_session_usage.cumulative.totalTokens, 30);
+ for (const since of ['all', third.receipt.started_at]) {
+  const partial = await command(f, 'stats', ['--json', '--since', since]);
+  assert.equal(partial.code, 0, partial.stderr);
+  assert.equal(partial.receipt.summary.external_tokens, null);
+  assert.equal(partial.receipt.summary.usage_sessions, 0);
+  assert.ok(partial.receipt.warnings.some(warning => warning.code === 'usage_unknown'));
+ }
+ await fs.writeFile(f.orderFile, 'FIXTURE_USAGE_COMPACTION');
+ const fourth = await command(f, 'continue', resume);
+ assert.equal(fourth.code, 0, fourth.stderr);
+ assert.equal(fourth.receipt.adapter_reported_turn_usage.totalTokens, 60);
+ assert.equal((await command(f, 'stats', ['--json'])).receipt.summary.external_tokens, null);
+ assert.equal((await command(f, 'stats', ['--json', '--since', fourth.receipt.started_at])).receipt.summary.external_tokens, 60);
 });

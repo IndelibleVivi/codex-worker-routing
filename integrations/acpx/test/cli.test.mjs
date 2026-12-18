@@ -133,6 +133,57 @@ for(const verb of ['status','cancel'])test(`${verb} reads a fresh validated bind
   assert.equal(JSON.parse(await fs.readFile(path.join(f.p.lock,'cancel.json'),'utf8')).nonce,f.owner.nonce);
  }
 });
+test('guarded cancel binds request, session and optional child PID to the same nonce owner', async context => {
+ const control = await controlReadFixture(context);
+ const command = ['cancel', '--config', control.configFile, '--session', control.binding.id, '--request'];
+ const mailbox = path.join(control.p.lock, 'cancel.json');
+ const stale = '00000000-0000-0000-0000-000000000999';
+ for (const invalid of ['', 'bad-id', `${stale}/other`]) {
+  assert.throws(() => parseArgs([...command, invalid]), { code: 'USAGE' });
+ }
+ await assert.rejects(main([...command, stale], control.deps), { code: 'LOCK_CHANGED' });
+ const requestId = control.owner.request_id;
+ await assert.rejects(requestCancel(control.config, control.binding, { requestId, pid: process.pid + 1 }), { code: 'LOCK_CHANGED' });
+ for (const replacement of [{ session: stale }, { request_id: stale }, { request_id: undefined }]) {
+  await atomicJSON(path.join(control.p.lock, 'owner.json'), { ...control.owner, ...replacement });
+  await assert.rejects(main([...command, requestId], control.deps), { code: 'LOCK_CHANGED' });
+ }
+ await assert.rejects(fs.stat(mailbox), { code: 'ENOENT' });
+ await atomicJSON(path.join(control.p.lock, 'owner.json'), control.owner);
+ assert.equal(await main([...command, requestId], control.deps), 0);
+ assert.equal(control.results.at(-1).stopped, false);
+ assert.equal(JSON.parse(await fs.readFile(mailbox, 'utf8')).nonce, control.owner.nonce);
+ assert.equal(await main([...command, requestId], control.deps), 0);
+ assert.equal(control.api.calls.length, 0);
+});
+test('a lock rotation at mailbox creation leaves the next turn free to accept its own cancellation', async context => {
+ const control = await controlReadFixture(context);
+ const ownerFile = path.join(control.p.lock, 'owner.json');
+ const first = { ...control.owner, cancel_scope: 'operation' };
+ const next = { ...first, nonce: 'next-owner', request_id: '00000000-0000-0000-0000-000000000999' };
+ await atomicJSON(ownerFile, first);
+ const originalOpen = fs.open;
+ let rotated = false;
+ fs.open = async (file, ...options) => {
+  if (!rotated && options[0] === 'wx') {
+   rotated = true;
+   await fs.unlink(ownerFile);
+   await fs.rmdir(control.p.lock);
+   await lock(control.p.lock, next);
+  }
+  return originalOpen(file, ...options);
+ };
+ try {
+  await assert.rejects(requestCancel(control.config, control.binding, { requestId: first.request_id }), { code: 'LOCK_CHANGED' });
+ } finally {
+  fs.open = originalOpen;
+ }
+ assert.equal(rotated, true);
+ assert.deepEqual(await fs.readdir(control.p.lock), ['owner.json']);
+ assert.deepEqual((await fs.readdir(control.p.dir)).sort(), ['active.lock', 'binding.json']);
+ const result = await requestCancel(control.config, control.binding, { requestId: next.request_id });
+ assert.equal(result.cancel_requested, true);
+});
 test('repeated binding replacement exhausts three validated reads without writing cancellation',async t=>{
  const f=await controlReadFixture(t);
  await withBindingReplacement(f,()=>atomicJSON(f.p.binding,f.binding),async attempts=>{
@@ -183,6 +234,20 @@ test('status recovers an exactly matching persisted terminal receipt without rep
  assert.equal(view.active,'owner_process_present');assert.equal(loaded,false);
  assert.deepEqual(await Promise.all(files.map(file=>fs.readFile(file,'utf8'))),before);
  assert.deepEqual(await fs.readdir(f.config.stateDir,{recursive:true}),tree);
+});
+test('status preserves unknown legacy compaction evidence and explicit lower bounds', async context => {
+ const control = await interruptedReceipt(context);
+ const activity = control.receipt.activity;
+ delete activity.compaction_count;
+ delete activity.compaction_count_truncated;
+ await atomicJSON(control.receipt.receipt_path, control.receipt);
+ const legacy = await localStatus(control.config, control.binding);
+ assert.equal(legacy.receipt_evidence.activity.compaction_count, null);
+ Object.assign(activity, { event_count: 90, compaction_count: 64, compaction_count_truncated: true });
+ await atomicJSON(control.receipt.receipt_path, control.receipt);
+ const bounded = await localStatus(control.config, control.binding);
+ assert.equal(bounded.receipt_evidence.activity.compaction_count, 64);
+ assert.equal(bounded.receipt_evidence.activity.compaction_count_truncated, true);
 });
 test('status ignores foreign, stale and malformed active receipts instead of inferring a terminal result',async t=>{
  const f=await interruptedReceipt(t);
@@ -321,6 +386,9 @@ test('live status requires exact request, session, execution, handle and start i
    {started_at:new Date(Date.parse(f.snapshot.started_at)-1).toISOString()},
    {prompt_started_at:new Date(Date.parse(f.snapshot.prompt_started_at)+1).toISOString()},
    {schema:'foreign/1'}, {frozen:'true'}, {transport_state:'producer-supplied-private-state'},
+   {activity:{...f.snapshot.activity,compaction_count:1}},
+   {activity:{...f.snapshot.activity,compaction_count_truncated:true}},
+   {activity:{...f.snapshot.activity,compaction_count_truncated:'false'}},
    {activity:{...f.snapshot.activity,event_count:1,last_event_type:'PRIVATE_EVENT_NAME'}},
   ];
   for(const fields of invalid){
@@ -438,6 +506,17 @@ test('a start handle is written only for an opted-in job with real session/reque
  assert.equal(await main([...args(f),'--start-handle',handle],f.deps),0);
  const h=JSON.parse(await fs.readFile(handle,'utf8'));
  assert.equal(h.schema,'cwr.acp.start-handle/1');assert.equal(h.session_id,f.results.at(-1).session_id);assert.equal(h.request_id,f.results.at(-1).request_id);
+});
+test('a failed single-turn start handle write warns and still launches exactly once', async context => {
+ const control = await setup(context);
+ const progress = [];
+ const result = await main([...args(control), '--start-handle', control.root], {
+  ...control.deps, progress: message => progress.push(message),
+ });
+ assert.equal(result, 0);
+ assert.match(progress.join(''), /start handle not written/);
+ assert.equal(control.api.calls.filter(call => call[0] === 'start').length, 1);
+ assert.equal(control.results.at(-1).cleanup, 'confirmed');
 });
 test('delivery on a session with no collected report returns an explicit null, not a fake pass',async t=>{
  const f=await setup(t);assert.equal(await main(args(f),f.deps),0);const id=f.results.at(-1).session_id;

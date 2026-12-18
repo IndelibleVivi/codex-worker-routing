@@ -20,13 +20,16 @@ agents; it does not change routing or model configuration; it protects other peo
 uncommitted changes; and by default it does not commit, push, merge, deploy, publish,
 perform account or production operations, or maintain private continuity, unless the
 main coordinating agent gives an explicit increment for one action within existing
-authority. Providing only a reference link without ensuring the worker can read it does
-not count as delivering the role semantics.
+authority. Providing only a reference link without ensuring the worker can read it, or
+loosely paraphrasing away its boundaries as a thread grows, does not count as delivering
+the role semantics.
 
 An entry point may be just a verified clue; the worker can complete in-scope investigation
-and ordinary implementation decisions by itself. While product semantics are open, hand
-over a clearly read-only investigation only, and do not let the worker silently decide the
-rules for the user.
+and ordinary implementation decisions by itself. When product semantics are settled and the
+current task already holds write authority, dispatch directly with write/full permissions
+instead of adding a routine read-only warmup first. While product semantics remain open,
+hand over a clearly read-only investigation only, and do not let the worker silently decide
+the rules for the user.
 
 Do not copy a full private AGENTS file, chats, memory, account data, or unrelated logs
 into a work order. A short work order and `fork_turns='none'` both fail to prove that the
@@ -67,11 +70,14 @@ use an authorized replacement after stopping the original writer. There is no fi
 turn budget and no mandatory collaboration annotation.
 
 For cross-project work, distinguish the declared roots from the host's actual filesystem
-and tool capabilities. An exact-cwd ACP lock does not cover overlapping writes launched
-from another cwd or state directory. Coordinate shared resources explicitly. When the
-host cannot grant the declared scope, stop that action and return the denied operation
-and boundary; narrow or split the responsibility, or let an authorized coordinator do
-that part. Do not broaden a parent-root allowlist or change channels to evade a denial.
+and tool capabilities. Keep coupled multi-file edits with one worker; split parallel
+writers only across provably disjoint write surfaces or isolated worktrees/checkouts, and
+always run combined integration verification after parallel work lands. An exact-cwd ACP
+lock does not cover overlapping writes launched from another cwd or state directory.
+Coordinate shared resources explicitly. When the host cannot grant the declared scope,
+stop that action and return the denied operation and boundary; narrow or split the
+responsibility, or let an authorized coordinator do that part. Do not broaden a parent-root
+allowlist or change channels to evade a denial.
 
 After context loss or compaction, recover the responsibility, the child identifier, and
 the existing evidence from the task record and native state before deciding whether to

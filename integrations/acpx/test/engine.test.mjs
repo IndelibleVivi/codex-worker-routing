@@ -340,3 +340,77 @@ test('failure closes launch admission before cancellation or connection cleanup 
  assert.deepEqual(denied,['LAUNCH_AFTER_STOP','LAUNCH_AFTER_STOP']);
  assert.equal(receipt.cleanup,'confirmed');
 });
+
+test('adapter_reported_turn_usage captures only the current requestId and ignores prototype keys',async t=>{
+ const reqOnly='00000000-0000-0000-0000-000000009001';
+ const f1=await setup(t,{usage:{perRequest:{[reqOnly]:{inputTokens:12,outputTokens:5,cachedReadTokens:7,cachedWriteTokens:2,thoughtTokens:1,totalTokens:17}}}});
+ const r1=await run(f1,{requestId:reqOnly});
+ assert.deepEqual(r1.adapter_reported_turn_usage,{inputTokens:12,outputTokens:5,cachedReadTokens:7,cachedWriteTokens:2,thoughtTokens:1,totalTokens:17});
+ assert.equal(r1.adapter_reported_per_request_usage_omitted,false);
+
+ const reqMulti='00000000-0000-0000-0000-000000009002';
+ const f2=await setup(t,{usage:{perRequest:{'older-req':{totalTokens:99},[reqMulti]:{inputTokens:8,outputTokens:4,totalTokens:12}}}});
+ const r2=await run(f2,{requestId:reqMulti});
+ assert.deepEqual(r2.adapter_reported_turn_usage,{inputTokens:8,outputTokens:4,totalTokens:12});
+ assert.equal(r2.adapter_reported_per_request_usage_omitted,true);
+
+ const f3=await setup(t,{usage:{perRequest:{'other':{totalTokens:1}}}});
+ const r3=await run(f3,{requestId:'toString'});
+ assert.equal(r3.adapter_reported_turn_usage,null);
+});
+
+test('runtimeOptions configures agentProcessEnvAllow with complete isolated env and passEnv',async t=>{
+ const f=await setup(t);
+ const selection={...f.selection,route:{...f.selection.route,passEnv:['SYNTHETIC_API_KEY']}};
+ const posix=runtimeOptions(selection,{load:async()=>null},{},'darwin');
+ for(const key of ['HOME','USERPROFILE','PATH','LANG','TMPDIR','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_CACHE_HOME','XDG_STATE_HOME','CODEX_HOME','CLAUDE_CONFIG_DIR','SYNTHETIC_API_KEY'])
+  assert.ok(posix.agentProcessEnvAllow.includes(key),`POSIX allowlist missing ${key}`);
+ assert.equal(posix.agentProcessEnvAllow.includes('COMSPEC'),false);
+
+ const win=runtimeOptions(selection,{load:async()=>null},{},'win32');
+ for(const key of ['TEMP','TMP','APPDATA','LOCALAPPDATA','SystemRoot','windir','COMSPEC','PATHEXT','CODEX_HOME','SYNTHETIC_API_KEY'])
+  assert.ok(win.agentProcessEnvAllow.includes(key),`Windows allowlist missing ${key}`);
+});
+
+test('compaction requires an identified completed update even when summaries or errors arrive', async context => {
+ const events = ['in_progress', 'failed', 'cancelled'].map(status => ({
+  type: 'status', tag: 'compaction_update', compaction: { compactionId: status, status },
+ }));
+ events.push(
+  { type: 'status', tag: 'compaction_summary_chunk', compaction: { compactionId: 'summary', summary: 'PRIVATE_SUMMARY' } },
+  { type: 'status', tag: 'compaction_update', compaction: { status: 'completed' } },
+  { type: 'status', tag: 'other', compaction: { compactionId: 'other', status: 'completed' } },
+ );
+ const receipt = await run(await setup(context, { events }));
+ assert.equal(receipt.activity.compaction_count, 0);
+ assert.equal(receipt.activity.compaction_count_truncated, false);
+ assert.ok(!JSON.stringify(receipt).includes('PRIVATE_SUMMARY'));
+});
+
+test('compaction count saturates explicitly and repeated completions cannot inflate it', async context => {
+ const completed = index => ({ type: 'status', tag: 'compaction_update', compaction: { compactionId: `PRIVATE_ID_${index}`, status: 'completed' } });
+ const events = Array.from({ length: 64 }, (_, index) => completed(index));
+ const exact = await run(await setup(context, { events: [...events, completed(63)] }));
+ assert.equal(exact.activity.compaction_count, 64);
+ assert.equal(exact.activity.compaction_count_truncated, false);
+ const saturated = await run(await setup(context, { events: [...events, completed(64), completed(64), completed(65)] }));
+ assert.equal(saturated.activity.compaction_count, 64);
+ assert.equal(saturated.activity.compaction_count_truncated, true);
+ assert.ok(!JSON.stringify(saturated).includes('PRIVATE_ID_'));
+});
+
+test('compaction events count unique compactions without leaking summary or error prose',async t=>{
+ const f=await setup(t,{events:[
+  {type:'status',tag:'compaction_update',text:'compaction in_progress',compaction:{compactionId:'c1',status:'in_progress'}},
+  {type:'status',tag:'compaction_summary_chunk',text:'compaction summary',compaction:{compactionId:'c1',summary:'PRIVATE_COMPACTION_PROSE'}},
+  {type:'status',tag:'compaction_update',text:'compaction completed',compaction:{compactionId:'c1',status:'completed',summary:'PRIVATE_COMPACTION_PROSE',error:'PRIVATE_COMPACTION_ERR'}},
+  {type:'status',tag:'compaction_update',text:'compaction completed',compaction:{compactionId:'c2',status:'completed'}},
+ ]});
+ const r=await run(f);
+ assert.equal(r.activity.event_count,4);
+ assert.equal(r.activity.compaction_count,2);
+ const saved=await readJSON(path.join(paths(f.config.stateDir,f.binding.id).activity,`${r.request_id}.json`),{privateFile:true});
+ assert.equal(saved.activity.compaction_count,2);
+ assert.ok(!JSON.stringify(r).includes('PRIVATE_COMPACTION_'));
+ assert.ok(!JSON.stringify(saved).includes('PRIVATE_COMPACTION_'));
+});

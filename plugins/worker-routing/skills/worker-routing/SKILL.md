@@ -15,9 +15,12 @@ no second plan, acceptance authority or model/provider policy. Temporary workers
 Before heavy execution, give a worker a bounded outcome it can independently investigate,
 implement, check, repair and deliver. Supply enough entry clues and conditions to start;
 do not investigate every source first or hand over only clerical fragments of a coherent
-problem. Repeated small operations can be a worthwhile batch; scripts can handle the
-mechanical part. Already-defined finite batches, including explicitly bound predecessor
-inputs, use the companion swarm skill.
+problem. When product semantics are settled and the task already holds write authority,
+dispatch directly with write/full permissions in one continuous pass rather than staging a
+timid read-only warmup turn first; reserve read-only handoffs for open product decisions,
+multi-angle scouting, or independent review. Repeated small operations can be a worthwhile
+batch; scripts can handle the mechanical part. Already-defined finite batches, including
+explicitly bound predecessor inputs, use the companion swarm skill.
 
 An ordinary substantial goal carries this judgment by itself. The coordinator recognizes
 the delegable shape, prepares the order, consumes the result and closes out — no
@@ -47,11 +50,14 @@ raw chats or account data. The core worker contract is canonical in
 work read [native tools](references/native-tools.md) and worker-role, and send that core
 contract with the smallest order. Host-added shared context still needs its real boundary.
 
-Retain the real session/child identifier and one writer per overlapping surface. Worktrees
-do not isolate ports, Git shared state, databases, output paths or adapter HOME. After
-dispatch, avoid a second investigation/implementation of the same responsibility; work
-on a distinct coordinator-owned part or use the host's blocking wait. A healthy yield or
-wait timeout does not justify restarting. Recover existing identity after compaction.
+Retain the real session/child identifier and one writer per overlapping surface. Keep
+coupled multi-file changes with one worker; split parallel writers only across provably
+disjoint write surfaces or isolated worktrees/checkouts, and verify the combined final
+state after parallel edits. Worktrees do not isolate ports, Git shared state, databases,
+output paths or adapter HOME. After dispatch, avoid a second investigation/implementation
+of the same responsibility; work on a distinct coordinator-owned part or use the host's
+blocking wait. A healthy yield or wait timeout does not justify restarting. Recover
+existing identity after compaction.
 
 ## Accept evidence and resolve only the gap
 

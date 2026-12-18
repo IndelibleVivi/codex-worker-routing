@@ -1,5 +1,13 @@
 # The current host's native collaboration tools
 
+Codex's `collaboration.spawn_agent` / `followup_task` schema below is the packaged
+baseline. When running inside another harness with native subagents, built-in swarms, or
+orchestrator/executor splits, map to that host's live primitives under the same complete-
+responsibility, context-isolation, and same-worker continuation rules — never fragmenting
+one coherent task or introducing fixed planner/reviewer tiers merely because plumbing is
+available. Native handoffs must include the core rules from `worker-contract.md` intact
+rather than paraphrasing them away as a thread grows.
+
 This page records the host's schema at packaging time and is read only when these tools
 are actually used. It is not a cross-host or future-version guarantee; before calling,
 follow the schema and return states currently visible. When a tool is missing, stay solo

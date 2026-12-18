@@ -3,7 +3,7 @@
 [中文](acp-integration.md) | English
 
 Status: the optional integration is implemented; the public runtime API of
-`acpx@0.15.1` has been exercised through a synthetic ACP server. Real adapters,
+`acpx@0.26.0` has been exercised through a synthetic ACP server. Real adapters,
 models, providers, accounts and local context boundaries are still accepted
 separately by each operator. The common routing skill honors the operator’s selected
 execution channel first; native tools, the SessionStart hook and installer are unchanged.
@@ -48,7 +48,7 @@ does not prescribe provider or fallback policy.
 
 ## Implementation choices
 
-We choose the public `acpx/runtime` API and pin the top-level dependency to `0.15.1`.
+We choose the public `acpx/runtime` API and pin the top-level dependency to `0.26.0`.
 We call `ensureSession`, `startTurn`, `getStatus`, `close` and the public handle
 decoder, without reading private modules or parsing ANSI output. The native path keeps
 calling host tools directly, to avoid forcing different backends' cancel/close/continue
@@ -90,8 +90,10 @@ Historical acceptance sections retain their respective dates and versions.
   predecessor report/artifact binding, blocking/waiting states, a pre-launch batch handle and
   a byte-bounded compact read; the complete legacy terminal stays the default.
 - `src/dependencies.mjs`: pre-admission graph validation only; it launches nothing.
-- `src/verify.mjs`: coordinator-confirmed argv checks, task environments, budgets and
-  evidence freshness; it never executes commands from a report.
+- `src/verify.mjs`: internal task-scoped acceptance helper (`runAcceptanceCheck` /
+  `freshness`) for coordinator-confirmed argv checks, owned execution environments, budgets,
+  and evidence freshness; currently exercised by tests and the experimental outer-feedback
+  suite rather than exposed as a CLI subcommand, and never executes commands from a report.
 - `test/*.test.mjs`: integration-layer tests that run without dependencies; the runtime
   uses explicitly marked contract doubles.
 - `test/real-acpx.integration.mjs`: an integration test that actually loads the acpx
@@ -115,7 +117,7 @@ node src/cli.mjs --help
 The target systems are macOS, Linux, and Windows on a local fixed volume. Node.js at
 least 22.13. The repository keeps a verified `package-lock.json`; installation uses
 `npm ci` to reproduce that dependency graph. Any top-level acpx version deviating from
-0.15.1 is rejected by the entry point; upgrading requires re-running the integration
+0.26.0 is rejected by the entry point; upgrading requires re-running the integration
 test.
 
 Configuration lives outside Git, with file mode 0600. See `examples/routes.example.json`.
@@ -309,7 +311,7 @@ node "$ENTRY" continue --config "$CONFIG" --session UUID \
   --file /absolute/implementation-order.md --permissions full
 
 node "$ENTRY" status --config "$CONFIG" --session UUID
-node "$ENTRY" cancel --config "$CONFIG" --session UUID
+node "$ENTRY" cancel --config "$CONFIG" --session UUID --request REQUEST_ID
 
 # Read-only exact session/workspace lock inspection
 node "$ENTRY" recover --config "$CONFIG" --session UUID
@@ -324,8 +326,20 @@ node "$ENTRY" close --config "$CONFIG" --session UUID
 node "$ENTRY" record --config "$CONFIG" --session UUID --file /absolute/event.json
 ```
 
-`cancel` writes a cancellation request corresponding to the current operation nonce, and
-the running process checks the local control mailbox every 200ms. It is a local control
+For a long `run` or `continue`, supply `--start-handle FILE` with a fresh private path
+for each turn. Once both locks are held, the CLI attempts to publish `session_id` and
+`request_id` atomically before adapter setup. `locks_held` says nothing about prompt
+acknowledgement. A write failure warns and the turn continues. If the file is missing
+or stale, check the original invocation before taking action. Never replay on that basis.
+A failed write of the batch's own handle stops `batch` before launching any child.
+
+Before cancelling, match `session_id` and `active_request.request_id` in `status`.
+`cancel --request` requires both IDs to match the active lock. A stale request is
+rejected. Omitting `--request` targets the current session owner and can affect a later
+turn. The batch runner also verifies the child PID. New operations have separate
+mailboxes keyed by nonce. Older operations keep their lock-directory mailbox until
+they finish. Serialize the session through cancellation and cleanup.
+The running process checks the local control mailbox every 200ms. It is a local control
 implementation and does not require the main model to repeatedly read worker state. A
 `stopped:false` in the receipt explicitly means only that the request is confirmed sent;
 wait for the execution command to return a terminal state and cleanup result. Ctrl+C and
@@ -359,8 +373,9 @@ damage from accidental links/races and do not constitute complete filesystem iso
 against a malicious same-UID process.
 
 The CLI clears its own environment before importing acpx; it keeps PATH and a fixed
-locale, resets HOME/XDG/CODEX_HOME/CLAUDE_CONFIG_DIR/TMPDIR, and passes through only
-variables explicitly named by passEnv. The host shell and Codex environment are not
+locale, resets HOME/XDG/CODEX_HOME/CLAUDE_CONFIG_DIR/TMPDIR, passes through only
+variables explicitly named by passEnv, and forwards the same complete allowlist to
+`acpx` via `agentProcessEnvAllow` as child-process defense-in-depth. The host shell and Codex environment are not
 changed. On Windows it additionally resets TEMP/TMP/APPDATA/LOCALAPPDATA and preserves
 COMSPEC/PATHEXT/SystemRoot. HOME separation does not restrict absolute-path access,
 Keychain, or the original CLI's own native tools. Project AGENTS, agent built-in config
@@ -507,7 +522,7 @@ stopped writer. Status reads only the exact request snapshot and validates sessi
 execution fingerprint, saved handle and start time. It does not scan for a newer file or
 repair missing/corrupt state.
 
-In pinned **acpx 0.15.1**, the public runtime event iterator is separate from the acpx CLI's
+In pinned **acpx 0.26.0**, the public runtime event iterator is separate from the acpx CLI's
 `SessionEventWriter`. Its saved record can retain `last_seq: 0` and an `event_log.active_path`
 whose stream file does not exist while runtime events are arriving normally. Neither field
 is CWR queue/liveness evidence. The real-package regression holds the assistant's final
@@ -532,10 +547,21 @@ excluding later stream drain/cleanup. The last three fields are null when no pro
 acknowledgement was observed; this does not prove the prompt was never sent.
 
 Receipt `activity` freezes at the terminal decision, before cancellation and cleanup. It
-retains only `observed_at`, `event_count`, `first_event_at`, `last_event_at`, a fixed
+retains only `observed_at`, `event_count`, `compaction_count`, `compaction_count_truncated`, `first_event_at`, `last_event_at`, a fixed
 `last_event_type` enum and `last_event_age_ms`. Types are `text_delta`, `status`, `tool_call`,
 `done`, `error` or `other`; event timestamps, type and age are null when no event was seen.
-No prompt, thought, tool payload, name, path or free text is retained. Age is the monotonic
+No prompt, thought, tool payload, compaction summary/error text, name, path or free text is retained. Receipts also
+retain bounded `adapter_reported_turn_usage` keyed by `requestId` without dumping the
+historical `perRequest` map into main context. See [usage accounting](dispatch-data.md#per-turn-and-cumulative-usage-accounting)
+for incomplete reports and mixed versions.
+
+`compaction_count` counts distinct IDs from `compaction_update` events with status
+`completed` in this turn. Summary chunks, starts, failures and cancellations do not
+count. A 65th distinct completion sets `compaction_count_truncated` to true and the
+displayed 64 becomes a lower bound. For older activity records without this flag,
+`status` returns null for the completion count. Activity stores no compaction IDs or summaries.
+
+Age is the monotonic
 gap from the last observed event to that snapshot, not to a later status query.
 `activity.event_count` counts events at the snapshot; the existing `observed_event_count`
 still counts everything consumed before observation stops, including possible later cleanup
@@ -637,6 +663,18 @@ abandoned order is never silently replayed. This is not storage GC, scheduling o
 post-launch fallback.
 
 ## Acceptance gate
+
+### 0.4.4 `acpx@0.26.0` upgrade and local verification (2026-12-16)
+
+Verified locally on macOS: `python3 -m unittest discover -s tests -p 'test_*.py'` (25 pass),
+`python3 tests/native_context_probe.py --codex-bin "$(command -v codex)"` (passed against
+`codex-cli 0.178.0`, no real model inference), `cd integrations/acpx && npm ci --ignore-scripts && npm run check`
+(507 checks, 503 pass, 4 Windows-only skips). Unit tests inject `EXEC_DISABLED` and
+check platform-specific `agentProcessEnvAllow` options. `npm run test:acpx` exercises
+pinned `acpx@0.26.0` with a synthetic ACP child process (22 checks, 20 pass, 2 Windows-only
+skips), covering environment isolation, request-specific cancellation, incomplete usage
+reports and completed compactions. The website build/check passed for 29 public files. Local macOS results
+do not substitute for Windows/Linux CI or separate live provider/adapter acceptance.
 
 ### Layered Delivery 0.3.0 acceptance (2026-10-13)
 
@@ -758,17 +796,18 @@ native route.
 
 ## Upstream references
 
-Reviewed on 2026-09-15, against the `v0.15.1` public source interface of `openclaw/acpx`:
+Reviewed on 2026-09-15 against `v0.15.1`, and re-audited on 2026-12-16 against the `v0.26.0` public source interface of `openclaw/acpx`:
 
-- `src/runtime/public/contract.ts`: startTurn's events/result, permission and lifecycle
+- `src/runtime/public/contract.ts`: startTurn's events/result, `AcpRuntimeCompaction`, per-request usage, permission and lifecycle
   interfaces.
 - `src/runtime.ts`: public runtime/store and handle decoder exports.
-- `src/runtime/engine/manager.ts`: persistent recovery, saving handles, connection cleanup
+- `src/runtime/engine/manager.ts`: persistent recovery, saving handles, 10s cancel deadline, connection cleanup
   and the boundary for retaining sessions.
 - `src/runtime/engine/reuse-policy.ts`: session reuse conditions.
+- `src/acp/inherited-env.ts`: built-in essentials and allowlist semantics for `agentProcessEnvAllow`.
 - `src/acp/client-process.ts`: argv identity.
 
-Source addresses take the form `https://github.com/openclaw/acpx/blob/v0.15.1/<path>`. This
+Source addresses take the form `https://github.com/openclaw/acpx/blob/v0.26.0/<path>`. This
 implementation calls the public API it relies on and does not copy upstream engine code.
 The acpx dependency retains its own license; new integrations/plugins code follows
 SUL-1.0 in the root `LICENSING.md`, and this document follows its documentation license.

@@ -143,9 +143,22 @@ input.on('line',line=>{
     const block='```cwr-delivery\n'+JSON.stringify({schema:'cwr.acp.delivery/1',status:'ready',summary:'synthetic delivery',request_id:rid,session_id:sid,criteria:[],checks:[],artifacts:[],decision_impacts:[{target:'synthetic target',finding:'synthetic finding',consequence:'synthetic consequence',evidence_refs:['test/fixture-acp-agent.mjs']}],questions:[]})+'\n```';
     return complete(id,params,block);
    }
+   if(text.includes('FIXTURE_USAGE_COMPACTION')){
+    const cid=`cmp-${s.turn}`;
+    send({method:'session/update',params:{sessionId:params.sessionId,update:{sessionUpdate:'compaction_update',compactionId:`failed-${s.turn}`,status:'failed',error:'PRIVATE_COMPACTION_ERROR'}}});
+    send({method:'session/update',params:{sessionId:params.sessionId,update:{sessionUpdate:'compaction_update',compactionId:cid,status:'in_progress'}}});
+    send({method:'session/update',params:{sessionId:params.sessionId,update:{sessionUpdate:'compaction_summary_chunk',compactionId:cid,content:{type:'text',text:'PRIVATE_COMPACTION_SUMMARY'}}}});
+    send({method:'session/update',params:{sessionId:params.sessionId,update:{sessionUpdate:'compaction_update',compactionId:cid,status:'completed',summary:[{type:'text',text:'PRIVATE_COMPACTION_SUMMARY'}]}}});
+    send({method:'session/update',params:{sessionId:params.sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify({turn:s.turn,compaction:cid})}}}});
+    reply(id,{stopReason:'end_turn',usage:{inputTokens:10*s.turn,outputTokens:5*s.turn,cachedReadTokens:4*s.turn,totalTokens:15*s.turn}});
+    pending.delete(params.sessionId);
+    return;
+   }
    // Echo only the isolation-relevant environment names. Synthetic values only;
    // no host secrets, credentials, user data or network access.
    return complete(id,params,JSON.stringify({turn:s.turn,sessionId:params.sessionId,main_marker_present:Boolean(process.env.CWR_PRIVATE_TEST_MARKER),home,
+    pass_env_ok:process.env.SYNTHETIC_PASS==='fixture-allowed'&&!process.env.SYNTHETIC_PRIVATE,
+    homes_ok:process.env.CODEX_HOME===path.join(home,'.codex')&&process.env.CLAUDE_CONFIG_DIR===path.join(home,'.claude'),
     tmpdir:process.env.TMPDIR??null,temp:process.env.TEMP??null,tmp:process.env.TMP??null,userprofile:process.env.USERPROFILE??null,
     appdata:process.env.APPDATA??null,localappdata:process.env.LOCALAPPDATA??null,
     comspec:process.env.COMSPEC??null,pathext:process.env.PATHEXT??null,systemroot:process.env.SystemRoot??null}));

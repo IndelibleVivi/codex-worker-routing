@@ -2,16 +2,16 @@
 // Truthful runtime observations for a single ACP turn.
 //
 // The collector records ONLY verified structured fields that the installed
-// acpx@0.15.1 runtime actually exposes on its terminal result. It never parses
+// acpx@0.26.0 runtime actually exposes on its terminal result. It never parses
 // prose, never copies a raw message/header/path, and never upgrades a
 // text/log/worker quote into a structured claim.
 //
-// CAPABILITY FINDING (acpx 0.15.1):
+// CAPABILITY FINDING (acpx 0.26.0):
 //   `AcpRuntimeTurnResult` for `status:'failed'` is
 //     { status:'failed', error:{ message, code?, detailCode?, retryable? } }
 //   where `code` is one of the runtime OUTPUT_ERROR_CODES
 //     NO_SESSION | TIMEOUT | PERMISSION_DENIED | PERMISSION_PROMPT_UNAVAILABLE |
-//     RUNTIME | USAGE
+//     EXEC_DISABLED | RUNTIME | USAGE
 //   and `detailCode` is a stable enum string. There is NO provider HTTP status
 //   field and NO `retry_after`. A JSON-RPC numeric code may exist deep inside the
 //   adapter error, and the runtime's own `retryable` boolean is derived from it,
@@ -23,10 +23,10 @@
 
 export const OBSERVATION_SCHEMA = 'cwr.dispatch.observations/1';
 // Coverage values describe how much structured runtime detail was actually
-// available for a receipt. 'runtime_codes_only' is the honest acpx 0.15.1 state.
+// available for a receipt. 'runtime_codes_only' is the honest acpx 0.26.0 state.
 export const OBSERVATION_COVERAGE = Object.freeze(['none', 'runtime_codes_only']);
 // Facts we CAN verify from the terminal result.
-const RUNTIME_CODES = Object.freeze(['NO_SESSION', 'TIMEOUT', 'PERMISSION_DENIED', 'PERMISSION_PROMPT_UNAVAILABLE', 'RUNTIME', 'USAGE']);
+const RUNTIME_CODES = Object.freeze(['NO_SESSION', 'TIMEOUT', 'PERMISSION_DENIED', 'PERMISSION_PROMPT_UNAVAILABLE', 'EXEC_DISABLED', 'RUNTIME', 'USAGE']);
 const RUNTIME_CODE_RE = /^[A-Z0-9_]{1,80}$/;
 const DETAIL_CODE_RE = /^[A-Z0-9_]{1,80}$/;
 const SOURCE = 'acpx.runtime';
@@ -81,7 +81,7 @@ export function createObservationCollector({ requestId = null, now = () => new D
       if (runtimeCode !== null) event.code = runtimeCode;
       if (detailCode !== null) event.detail_code = detailCode;
       if (retryable !== undefined) event.retryable = retryable;
-      // http_status / retry_after_ms are NEVER set here: acpx 0.15.1 exposes no
+      // http_status / retry_after_ms are NEVER set here: acpx 0.26.0 exposes no
       // verified HTTP field. The keys are documented for forward compatibility.
       push(event);
     },
@@ -117,7 +117,7 @@ export function normalizeObservations(raw, { requestId = null } = {}) {
     const normalized = { at, source: typeof event.source === 'string' && event.source.length <= 40 ? event.source : SOURCE, kind, request_id: typeof event.request_id === 'string' && event.request_id.length <= 160 ? event.request_id : (requestId ?? null) };
     if (typeof event.code === 'string' && RUNTIME_CODE_RE.test(event.code)) normalized.code = event.code;
     if (typeof event.detail_code === 'string' && DETAIL_CODE_RE.test(event.detail_code)) normalized.detail_code = event.detail_code;
-    // acpx 0.15.1 has no verified HTTP/retry fields; unsupported stored fields stay excluded.
+    // acpx 0.26.0 has no verified HTTP/retry fields; unsupported stored fields stay excluded.
     if (typeof event.retryable === 'boolean') normalized.retryable = event.retryable;
     result.events.push(normalized);
   }

@@ -56,6 +56,13 @@ can be useful; failed runtime, failed delivery, unknown evidence and quality are
 The task deadline starts at prompt acknowledgement and includes canonical finalization;
 setup and cleanup have separate bounds. Do not refresh a responsibility budget to hide
 stagnation. Reuse confirmed failures while their conditions are unchanged.
+`activity.compaction_count` counts distinct IDs with a completed update during
+the turn. Failed, cancelled or pending attempts and summary chunks do not count.
+`compaction_count_truncated: true` marks a lower bound of 64. Older records
+without this flag have unknown completion counts. If the worker loses constraints
+after compaction, close out and restate them in a fresh authorized handoff.
+Mid-turn live steering and session forking remain intentionally unused so each receipt
+retains unambiguous work-order causality.
 
 ## Identity and mutable authorization
 
