@@ -156,6 +156,10 @@ reading config, then relies only on what Node actually exposes.
   `.bat`; `.ps1`, `.sh` and extensionless scripts are rejected. `.cmd`/`.bat` are
   launched via acpx's own `%COMSPEC%` shim policy; cwr-acp introduces no `shell:true`
   fallback and does not accept a string-form command.
+- `acpx@0.26.0` queries child processes through Windows PowerShell. During a turn the
+  CLI sends EOF only when both the system PowerShell path and the complete argument
+  list match that process snapshot query. Recheck the query on upgrade and remove
+  this compatibility step once acpx closes the pipe itself.
 - Only local volumes are supported: `stateDir`, `workerHome`, `workspaces`, the selected
   `cwd`, resolved `argv[0]` and the config file path are first rejected lexically for UNC
   (`\\server\share`), device paths (`\\?\`, `\\.\`) and network-share forms, and the same

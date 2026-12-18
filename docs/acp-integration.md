@@ -121,6 +121,9 @@ Windows 是第三类受支持平台，但只声明已实现且可回归的能力
   值），因为启动子进程与 acpx 解析命令需要它们；这些变量来自环境而非 route 配置，不含凭据。
 - passEnv 的环境名在 Windows 上按大小写不敏感校验与保留，`home`、`userprofile`、`path`、
   `comspec`、`appdata` 等写法同样被拒绝，也不会覆盖 worker home 的 `USERPROFILE`。
+- `acpx@0.26.0` 通过 Windows PowerShell 查询子进程。执行一轮任务期间，CLI 仅在系统
+  PowerShell 路径和这条进程快照命令的完整参数都匹配时关闭查询的标准输入，让它收到 EOF。
+  升级 acpx 时需复核该命令。上游自行关闭管道后即可移除此兼容处理。
 - Windows 没有 POSIX mode 位，Node 报告的是 0666/0444 这类合成值。cwr-acp 在 Windows 上不读取
   也不验证 NTFS ACL，也不检查 stateDir/workerHome 是否位于用户 profile 之下；它仍然拒绝
   symlink/junction 与 hardlink，并保留“打开后再比较文件身份”的检查。因此操作者必须自行把私有

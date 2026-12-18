@@ -86,6 +86,12 @@ async function routingSetup(t,{fallbacks=[],breakDefault=false}={}){
 test('REAL acpx: omitting --route uses routing.default end-to-end',async t=>{
  const f=await routingSetup(t);
  const {code,stderr,receipt}=await command(f,'run',['--cwd',f.cwd,'--file',f.orderFile]);
+ if (code !== 0) {
+  const audit = await fs.readFile(path.join(f.selection.route.workerHome, 'fixture-audit.ndjson'), 'utf8')
+   .catch(error => { if (error.code === 'ENOENT') return ''; throw error; });
+  const methods = audit.split('\n').filter(Boolean).map(line => JSON.parse(line).method);
+  t.diagnostic(JSON.stringify({ methods, error: receipt?.error_code, cleanup: receipt?.cleanup }));
+ }
  assert.equal(code,0,stderr);
  assert.equal(receipt.route,'worker');
  assert.deepEqual(receipt.selection,{schema:'cwr.acp.selection/1',requested_route:'worker',actual_route:'worker',fallback:null,skipped_routes:[]});
