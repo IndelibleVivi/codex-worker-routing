@@ -429,7 +429,14 @@ export async function executeTurn({ config, selection, binding, text, isNew, acp
     // These promises concern the ACP-owned connection/process, not escaped daemons.
     try {
       await hooks.observe();
-      if (handle && touchedRuntime) await deadline(runtime.close({ handle, reason: 'release CLI connection; retain conversation', discardPersistentState: false }), cleanupMs, 'CLEANUP_TIMEOUT');
+      if (touchedRuntime) {
+        // ensureSession can outlive its deadline with a live adapter but no
+        // handle. This turn owns the runtime, including that pending client.
+        const release = handle
+          ? runtime.close({ handle, reason: 'release CLI connection; retain conversation', discardPersistentState: false })
+          : runtime.shutdown();
+        await deadline(release, cleanupMs, 'CLEANUP_TIMEOUT');
+      }
       await deadline(hooks.closeAdmission(), cleanupMs, 'CLEANUP_TIMEOUT');
       cleanup = hooks.liveSize() === 0 && hooks.admittedSize() === 0 && initSettled && turnSettled ? 'confirmed' : 'unconfirmed';
     } catch (e) { caught ??= e; cleanup = 'unconfirmed'; }

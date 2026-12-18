@@ -85,6 +85,12 @@ export function fakeAcpx(behavior={}) {
         await options.processLifecycle.onBeforeSpawn({launchId:launch});
         await options.processLifecycle.onSpawned({launchId:launch,pid:behavior.pid??12345});launched=true;
       };
+      const release = async () => {
+        if (behavior.cleanupError) throw new Error('synthetic cleanup failure');
+        if (activeResult) activeResult.resolve({status:'cancelled',stopReason:'cancelled'});
+        if (launched && !behavior.leakedProcess)
+          await options.processLifecycle.onExit({launchId:launch,pid:behavior.pid??12345});
+      };
       return {
         ensureSession:async input=>{
           calls.push(['ensure',input,options]);
@@ -136,9 +142,11 @@ export function fakeAcpx(behavior={}) {
         getStatus:async({handle})=>({acpxRecordId:handle.acpxRecordId,backendSessionId:behavior.changedSession??handle.backendSessionId,models:behavior.models,usage:behavior.usage}),
         close:async input=>{
           calls.push(['close',input]);
-          if(behavior.cleanupError)throw new Error('synthetic cleanup failure');
-          if(activeResult)activeResult.resolve({status:'cancelled',stopReason:'cancelled'});
-          if(launched&&!behavior.leakedProcess)await options.processLifecycle.onExit({launchId:launch,pid:behavior.pid??12345});
+          await release();
+        },
+        shutdown:async()=>{
+          calls.push(['shutdown']);
+          await release();
         },
       };
     },

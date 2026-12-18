@@ -35,7 +35,7 @@ provider 当前按 Responses wire format 发请求，一个只讲 `/chat/complet
 ## 实现选择
 
 选择公开 `acpx/runtime` API，固定顶层依赖为 `0.26.0`。调用 `ensureSession`、
-`startTurn`、`getStatus`、`close` 与公开 handle decoder，不读取私有模块、不解析 ANSI 输出。
+`startTurn`、`getStatus`、`close`、`shutdown` 与公开 handle decoder，不读取私有模块、不解析 ANSI 输出。
 原生路径保持直接调用宿主工具，避免不同后端取消/关闭/续做语义被强行等同。
 
 cwr-acp 使用阻塞 CLI。它没有独立后台服务；没有完成后自动唤醒主 Codex 的桥；也不提供
@@ -443,7 +443,9 @@ CWR 通过公开 `startTurn({timeoutMs: 0})` 关闭所固定 acpx 版本内部�
 应答、执行结算和连接关闭各有默认 8 秒收尾上限；它们不延长已经结束的任务预算。
 清理结果单独记录，unknown/unconfirmed 不能被成功文本抹掉。历史回执不重算。
 
-初始化取消不代表底层握手已退出；在接口无法确认清理时会保留锁和不确定状态。
+如果初始化失败、超时或被取消时还没拿到 session handle，CLI 会在同一清理时限内调用
+`shutdown()`，关闭本轮 runtime 持有的连接。原始失败或取消结果会保留。初始化仍未结束、
+关闭失败或缺少进程退出证据时，回执会标记 `cleanup: unconfirmed` 并保留锁。
 启动后没有自动重试或 native/ACP 静默 fallback；启动前的有限选择见[默认与备用](#默认与备用)。提交后丢失回执时，先查 status 与已保存 receipt。
 不要靠再次发送同一写工单来“确认”。正常停止和代码失败会尝试关闭 ACP-owned 连接；
 清理失败、初始化未决、仍观测到活跃 adapter 或进程直接死亡时保留锁。

@@ -49,7 +49,7 @@ does not prescribe provider or fallback policy.
 ## Implementation choices
 
 We choose the public `acpx/runtime` API and pin the top-level dependency to `0.26.0`.
-We call `ensureSession`, `startTurn`, `getStatus`, `close` and the public handle
+We call `ensureSession`, `startTurn`, `getStatus`, `close`, `shutdown` and the public handle
 decoder, without reading private modules or parsing ANSI output. The native path keeps
 calling host tools directly, to avoid forcing different backends' cancel/close/continue
 semantics to be treated as equivalent.
@@ -589,9 +589,13 @@ partial output remains available. Event drain, cancel acknowledgement, turn sett
 connection close each have an 8-second default cleanup bound; they do not extend an ended
 task budget. Cleanup is reported separately; success text cannot erase unknown/unconfirmed
 cleanup. Historical receipts are not recalculated.
- Cancelling initialization does not mean the underlying handshake has
-exited; when cleanup cannot be confirmed through the interface, the lock and an uncertain
-state are kept. After startup there is no automatic retry or silent native/ACP fallback;
+
+If initialization fails, times out or is cancelled before a session handle arrives, the
+CLI calls `shutdown()` on this turn's runtime under the same cleanup bound. The original
+failure or cancellation stands. Pending initialization, failed shutdown or missing process
+exit evidence leaves cleanup unconfirmed and the locks in place.
+
+After startup there is no automatic retry or silent native/ACP fallback;
 limited preflight selection is described in [defaults and fallbacks](#defaults-and-fallbacks). When a
 receipt is lost after submission, check status and the saved receipt first. Do not "confirm"
 by re-sending the same write work order. A normal stop and a code failure attempt to close

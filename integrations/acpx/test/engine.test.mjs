@@ -232,9 +232,33 @@ test('timed-out initialization retains uncertainty and blocks late launch admiss
  const f=await setup(t,{initHang:true});
  const r=await run(f,{selection:{...f.selection,route:{...f.selection.route,timeoutMs:100}},cleanupMs:50});
  assert.equal(r.error_code,'INIT_TIMEOUT');assert.equal(r.cleanup,'unconfirmed');
+ assert.equal(f.api.calls.filter(c=>c[0]==='shutdown').length,1);
  const life=f.api.calls.find(c=>c[0]==='ensure')[2].processLifecycle;
  await assert.rejects(life.onBeforeSpawn({launchId:'late'}),{code:'LAUNCH_AFTER_STOP'});
  assert.equal(f.api.calls.filter(c=>c[0]==='start').length,0);
+});
+test('cancellation before ensureSession returns shuts down the owned runtime without submitting a prompt', async t => {
+ const f = await setup(t);
+ const controller = new AbortController();
+ const create = f.api.createAcpRuntime;
+ f.api.createAcpRuntime = options => {
+  const runtime = create(options);
+  const ensure = runtime.ensureSession;
+  runtime.ensureSession = async input => {
+   const handle = await ensure(input);
+   // The adapter is live, but cancellation wins before the caller has a handle.
+   controller.abort();
+   return handle;
+  };
+  return runtime;
+ };
+ const receipt = await run(f, {signal: controller.signal});
+ assert.deepEqual(f.api.calls.map(call => call[0]), ['ensure', 'shutdown']);
+ assert.equal(receipt.runtime_status, 'cancelled');
+ assert.equal(receipt.error_code, 'CANCEL_REQUESTED');
+ assert.equal(receipt.cleanup, 'confirmed');
+ assert.equal(receipt.budget.prompt_started_at, null);
+ assert.equal(f.binding.handle, null);
 });
 test('failed runtime return does not automatically retry a potentially effectful work order',async t=>{
  const f=await setup(t,{terminal:{status:'failed',error:{code:'REMOTE_FAILURE'}}});const r=await run(f);

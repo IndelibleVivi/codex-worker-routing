@@ -267,7 +267,9 @@ test('REAL recovery: progress without RPC final reaches CWR deadline despite coo
  const f=await setup(t,{timeoutMs:2000});
  await fs.writeFile(f.orderFile,'FIXTURE_PROGRESS_ONLY CANCEL_END_TURN');
  const a=await command(f,'run',initial(f));
- assert.equal(a.code,1,a.stderr);assert.equal(a.receipt.runtime_status,'failed');
+ const evidence = JSON.stringify({stderr: a.stderr, error: a.receipt?.error_code,
+  cleanup: a.receipt?.cleanup, budget: a.receipt?.budget});
+ assert.equal(a.code,1,evidence);assert.equal(a.receipt.runtime_status,'failed');
  assert.equal(a.receipt.error_code,'TURN_TIMEOUT');assert.equal(a.receipt.stop_reason,null);
  assert.equal(a.receipt.cleanup,'confirmed');assert.match(a.receipt.output_excerpt,/Synthetic progress, no final response/);
  assert.ok(Date.parse(a.receipt.finished_at)-Date.parse(a.receipt.budget.prompt_started_at)>=2000);
