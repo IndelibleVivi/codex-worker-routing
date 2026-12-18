@@ -20,10 +20,10 @@ if (process.platform === 'win32' && process.env.GITHUB_ACTIONS) test('Isolated W
  const accountKeys = ['HOMEDRIVE','HOMEPATH','USERNAME','USERDOMAIN','USERDOMAIN_ROAMINGPROFILE','LOGONSERVER','PUBLIC','SESSIONNAME'];
  const profileKeys = ['USERPROFILE','APPDATA','LOCALAPPDATA','TMP','TEMP'];
  const select = names => Object.fromEntries(names.filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
- async function run(name, extra={}, expression=query, timeout=3200) {
+ async function run(name, extra={}, expression=query, timeout=2600) {
   const route = {...f.selection.route,workerHome:path.join(f.root,name)};
   await prepareHome(route);
-  const env = name==='runner' ? process.env : {...buildEnvironment(route),...extra};
+  const env = {...buildEnvironment(route),...extra};
   const command = ["$ErrorActionPreference = 'Stop'","'entered'",expression+" | ForEach-Object { 'row' }","'done'"].join('\n');
   const flags = ['-NoLogo','-NoProfile','-NonInteractive','-Command',command];
   return new Promise(resolve => {
@@ -38,25 +38,33 @@ if (process.platform === 'win32' && process.env.GITHUB_ACTIONS) test('Isolated W
    });
   });
  }
- await run('runner',{},query,10000);
- const ok=await run('isolated',{},query,13000);
- await run('explicitImport',{},"Import-Module CimCmdlets\n'imported'\n"+query);
- await run('oneProcess',{},query+' -Filter "ProcessId = $PID"');
- await run('wmi',{},'Get-WmiObject -Class Win32_Process -Property ProcessId,ParentProcessId,CreationDate');
- await run('os',{},'Get-CimInstance -ClassName Win32_OperatingSystem');
- await run('account',select(accountKeys));
- await run('profile',select(profileKeys));
- await run('userProfile',select(['USERPROFILE']));
- await run('localData',select(['LOCALAPPDATA']));
- await run('appData',select(['APPDATA']));
- await run('temp',select(['TEMP','TMP']));
- await run('user',select(['USERNAME']));
- await run('systemAccount',select([...systemKeys,...accountKeys]));
- await run('systemProfile',select([...systemKeys,...accountKeys,...profileKeys,'PSModulePath']));
- await run('analysisCache',{PSModuleAnalysisCachePath:path.join(f.root,'analysis-cache')});
- await run('noLang',{LANG:undefined});
- await run('noHome',{HOME:undefined});
- await run('recheck');
+ const base=select([...systemKeys,...accountKeys,...profileKeys,'PSModulePath']);
+ const modules=path.join(path.dirname(shell),'Modules');
+ const systemModules=[path.join(process.env.ProgramFiles,'WindowsPowerShell','Modules'),modules].join(';');
+ const ok=await run('isolated',{},query,8400);
+ assert.ok(await run('standard',base,query,5000));
+ let minimal=base;
+ for (const keys of [profileKeys,accountKeys,systemKeys,['PSModulePath']]) {
+  const trial={...minimal};
+  for(const key of keys)delete trial[key];
+  if(await run('without-'+keys[0],trial))minimal=trial;
+ }
+ for (const key of Object.keys(minimal)) {
+  const trial={...minimal};
+  delete trial[key];
+  if(await run('drop-'+key,trial))minimal=trial;
+ }
+ t.diagnostic('minimal names '+Object.keys(minimal).join(','));
+ await run('minimal',minimal);
+ await run('shellModules',{...minimal,PSModulePath:modules});
+ await run('systemModules',{...minimal,PSModulePath:systemModules});
+ await run('systemModulesAlone',{PSModulePath:systemModules});
+ await run('standardModulesAlone',select(['PSModulePath']));
+ await run('standardSystem',select([...systemKeys,'PSModulePath']));
+ await run('systemAndShell',{...select(systemKeys),PSModulePath:modules});
+ await run('systemAndModules',{...select(systemKeys),PSModulePath:systemModules});
+ await run('profileSystem',select([...systemKeys,...profileKeys]));
+ await run('isolatedAgain');
  assert.ok(ok);
 });
 
