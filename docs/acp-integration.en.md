@@ -176,6 +176,10 @@ reading config, then relies only on what Node actually exposes.
 - passEnv environment names are validated and preserved case-insensitively on Windows;
   spellings such as `home`, `userprofile`, `path`, `comspec`, `appdata` are likewise
   rejected and do not override the worker home's `USERPROFILE`.
+- `acpx@0.26.0` uses Windows PowerShell's `Get-CimInstance` to inspect child processes.
+  To keep module discovery on a fresh profile within the setup deadline, the CLI
+  defaults `PSModulePath` to the system `CimCmdlets` directory. The CLI and adapter
+  use the operator's value only when the route explicitly lists it in `passEnv`.
 - Windows has no POSIX mode bits; Node reports synthetic values such as 0666/0444. cwr-acp
   on Windows neither reads nor verifies NTFS ACLs, nor checks whether stateDir/workerHome
   are under the user profile; it still rejects symlink/junction and hardlink, and keeps
@@ -380,7 +384,8 @@ locale, resets HOME/XDG/CODEX_HOME/CLAUDE_CONFIG_DIR/TMPDIR, passes through only
 variables explicitly named by passEnv, and forwards the same complete allowlist to
 `acpx` via `agentProcessEnvAllow` as child-process defense-in-depth. The host shell and Codex environment are not
 changed. On Windows it additionally resets TEMP/TMP/APPDATA/LOCALAPPDATA and preserves
-COMSPEC/PATHEXT/SystemRoot. HOME separation does not restrict absolute-path access,
+COMSPEC/PATHEXT/SystemRoot. The default `PSModulePath` above is local to the CLI's
+process query. HOME separation does not restrict absolute-path access,
 Keychain, or the original CLI's own native tools. Project AGENTS, agent built-in config
 and local tools must also be accepted against the real profile.
 

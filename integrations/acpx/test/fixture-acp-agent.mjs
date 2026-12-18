@@ -161,6 +161,7 @@ input.on('line',line=>{
     homes_ok:process.env.CODEX_HOME===path.join(home,'.codex')&&process.env.CLAUDE_CONFIG_DIR===path.join(home,'.claude'),
     tmpdir:process.env.TMPDIR??null,temp:process.env.TEMP??null,tmp:process.env.TMP??null,userprofile:process.env.USERPROFILE??null,
     appdata:process.env.APPDATA??null,localappdata:process.env.LOCALAPPDATA??null,
+    has_ps_module_path:process.env.PSModulePath!==undefined,
     comspec:process.env.COMSPEC??null,pathext:process.env.PATHEXT??null,systemroot:process.env.SystemRoot??null}));
   }
   if(method==='session/cancel'){

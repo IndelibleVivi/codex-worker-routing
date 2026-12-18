@@ -105,6 +105,17 @@ test('Windows temp and launcher variables fall back to defaults when the ambient
  assert.equal(env.PATHEXT,'.COM;.EXE;.BAT;.CMD');
  assert.equal(env.PATH,'C:\\Windows\\System32;C:\\Windows');
 });
+test('Windows limits default PowerShell discovery to the system CIM module', async t => {
+ const v = await f(t);
+ const route = v.selection.route;
+ const ambient = { SystemRoot: 'D:\\Windows', PSModulePath: 'D:\\synthetic\\custom-modules' };
+ const env = buildEnvironment(route, ambient, 'win32');
+ assert.equal(env.PSModulePath, 'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\CimCmdlets');
+ const explicit = buildEnvironment({ ...route, passEnv: ['PSMODULEPATH'] }, ambient, 'win32');
+ assert.equal(explicit.PSMODULEPATH, ambient.PSModulePath);
+ assert.equal(Object.keys(explicit).filter(k => k.toUpperCase() === 'PSMODULEPATH').length, 1);
+ assert.equal(buildEnvironment(route, ambient, 'linux').PSModulePath, undefined);
+});
 test('Windows accepts only launchable entry extensions; POSIX still requires an execute bit',()=>{
  const file=mode=>({isFile:()=>true,mode});
  for(const ext of ['.exe','.EXE','.com','.cmd','.bat'])assert.equal(executableProblem(`C:\\opt\\agent${ext}`,file(0o666),'win32'),null);

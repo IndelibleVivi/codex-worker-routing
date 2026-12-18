@@ -121,6 +121,9 @@ Windows 是第三类受支持平台，但只声明已实现且可回归的能力
   值），因为启动子进程与 acpx 解析命令需要它们；这些变量来自环境而非 route 配置，不含凭据。
 - passEnv 的环境名在 Windows 上按大小写不敏感校验与保留，`home`、`userprofile`、`path`、
   `comspec`、`appdata` 等写法同样被拒绝，也不会覆盖 worker home 的 `USERPROFILE`。
+- `acpx@0.26.0` 通过 Windows PowerShell 的 `Get-CimInstance` 查询子进程。为避免新
+  profile 扫描模块时耗尽初始化时限，CLI 默认把 `PSModulePath` 指向系统的 `CimCmdlets`
+  目录。只有路由通过 `passEnv` 显式指定该变量时，CLI 和 adapter 才会使用操作者的值。
 - Windows 没有 POSIX mode 位，Node 报告的是 0666/0444 这类合成值。cwr-acp 在 Windows 上不读取
   也不验证 NTFS ACL，也不检查 stateDir/workerHome 是否位于用户 profile 之下；它仍然拒绝
   symlink/junction 与 hardlink，并保留“打开后再比较文件身份”的检查。因此操作者必须自行把私有
@@ -280,6 +283,7 @@ CLI 清理自己的环境后才 import acpx；保留 PATH 与固定 locale，重
 CLAUDE_CONFIG_DIR/TMPDIR，只额外传入 passEnv 明示的变量，并通过 `agentProcessEnvAllow`
 向 `acpx` 传递同一完整隔离白名单作为子进程纵深防御。宿主 shell、Codex 环境不被改变。
 Windows 上另外重设 TEMP/TMP/APPDATA/LOCALAPPDATA，并保留 COMSPEC/PATHEXT/SystemRoot。
+上文所述的 `PSModulePath` 默认值仅供 CLI 查询进程使用。
 HOME 分离不限制绝对路径访问、Keychain 或原 CLI 自己的原生工具。
 项目 AGENTS、agent 内置配置与本地工具也必须按真实 profile 验收。
 

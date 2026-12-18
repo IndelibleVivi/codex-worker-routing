@@ -8,61 +8,6 @@ import { fixture,fakeAcpx,sleep,deferred,lifecycleEvidence } from './helpers.mjs
 async function setup(t,behavior={}){const f=await fixture();f.processEvidence=lifecycleEvidence(f.syntheticPid);t.after(f.cleanup);const api=fakeAcpx(behavior),results=[];return {...f,api,results,deps:{loadAcpx:async()=>api,replaceEnvironment:()=>{},output:r=>results.push(r),progress:()=>{},processEvidence:f.processEvidence}}}
 const args=f=>['run','--permissions', 'read', '--config',f.configFile,'--route','worker','--cwd',f.cwd,'--file',f.orderFile];
 
-if (process.platform === 'win32' && process.env.GITHUB_ACTIONS) test('Isolated Windows process query returns within the acpx helper deadline', async t => {
- const {execFile} = await import('node:child_process');
- const {buildEnvironment,prepareHome} = await import('../src/config.mjs');
- const f=await fixture();
- t.after(f.cleanup);
- const shell = path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
- const query = 'Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate';
- const modules=path.join(path.dirname(shell),'Modules');
- const shared=path.join(process.env.ProgramFiles,'WindowsPowerShell','Modules');
- const core=path.join(process.env.ProgramFiles,'PowerShell','7','Modules');
- const commandMarkers = [
-  "$env:PSModulePath -split ';' | ForEach-Object {",
-  " if ($_ -like '*System32*WindowsPowerShell*Modules*') { 'inbox' }",
-  " elseif ($_ -like '*Program Files*WindowsPowerShell*Modules*') { 'shared' }",
-  " elseif ($_ -like '*PowerShell*7*Modules*') { 'core' }",
-  " else { 'other' }",
-  "}"
- ].join('\n');
- async function run(name, extra={}, expression=query, timeout=2600) {
-  const route = {...f.selection.route,workerHome:path.join(f.root,name)};
-  await prepareHome(route);
-  const env = {...buildEnvironment(route),...extra};
-  const command = ["$ErrorActionPreference = 'Stop'",commandMarkers,"'entered'",expression+" | ForEach-Object { 'row' }","'done'"].join('\n');
-  const flags = ['-NoLogo','-NoProfile','-NonInteractive','-Command',command];
-  return new Promise(resolve => {
-   const start=Date.now(), progress={};
-   const child=execFile(shell,flags,{env,timeout,windowsHide:true},(error,stdout,stderr)=>{
-    t.diagnostic(JSON.stringify({probe:name,order:stdout.match(/inbox|shared|core|other/g),ms:Date.now()-start,progress,rows:stdout.split('row').length-1,
-     err:stderr.length,code:error?.code,signal:error?.signal}));
-    resolve(!error && Date.now()-start < 8000 && stdout.includes('row') && stdout.includes('done'));
-   });
-   child.stdout.on('data',data=>{
-    for (const key of ['entered','row','done']) if(data.includes(key)) progress[key]??=Date.now()-start;
-   });
-  });
- }
- const probe = (name,paths) => run(name,{PSModulePath:paths.join(';')});
- await probe('default',[process.env.PSModulePath]);
- const systemFirst = await probe('systemFirst',[modules,shared]);
- await probe('systemLast',[shared,modules]);
- await probe('inbox',[modules]);
- await probe('direct',[path.join(modules,'CimCmdlets')]);
- await probe('explicit',[path.join(modules,'CimCmdlets'),modules]);
- await probe('trailing',[modules+path.sep]);
- await probe('posix',[modules.replaceAll(path.sep,'/')]);
- await probe('coreAndSystem',[core,modules]);
- await probe('coreOnly',[core]);
- await probe('explicitSystem',[modules,core,shared]);
- await probe('systemAndEmpty',[modules,f.root]);
- await probe('zero',[f.root]);
- await probe('systemFirstAgain',[modules,shared]);
- const isolated=await run('isolated',{},query,8100);
- assert.ok(isolated && systemFirst);
-});
-
 test('CLI parser refuses unknown/duplicate flags and unknown verbs',()=>{for(const a of [['forget'],['run','--route','x'],['status','--config','a','--session','b','--oops','x'],['status','--config','a','--config','b']])assert.throws(()=>parseArgs(a),{code:'USAGE'})});
 test('bare --help and <known-command> --help both return help',()=>{
  for(const a of [[],['--help'],['help'],['dashboard','--help'],['run','--help'],['stats','--help'],['pending','--help'],['record','--help'],['continue','--help']])

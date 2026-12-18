@@ -455,6 +455,7 @@ test('REAL acpx on Windows: the adapter process sees relocated profile, temp and
  const manifest=JSON.parse(await fs.readFile(path.join(text.tmpdir,'.cwr-scratch.json'),'utf8'));
  assert.equal(manifest.session_id,a.receipt.session_id);assert.equal(manifest.home,home);
  assert.ok(text.comspec&&text.pathext&&text.systemroot,'launcher variables must reach the adapter process');
+ assert.equal(text.has_ps_module_path,false,'the CLI module search path must stay out of the adapter environment');
  assert.equal(text.main_marker_present,false);
 });
 // Runs only on windows-latest. The admitted entry set includes `.cmd`/`.bat`
