@@ -713,13 +713,18 @@ async function readClaims(dir) {
   const claims = [];
   for (const name of await fs.readdir(dir)) {
     if (!name.endsWith('.json')) continue;
-    try {
-      claims.push(await readJSON(path.join(dir, name), {
-        privateFile: true, maxBytes: 16 * 1024,
-      }));
-    } catch (error) {
-      if (error.code !== 'ENOENT')
-        fail('RECOVERY_IN_PROGRESS', 'Recovery contender evidence is malformed; admission stays blocked.');
+    const file = path.join(dir, name);
+    // A contender atomically replaces its choosing record with its ticket.
+    // Reopen that same file with all validation before deciding precedence.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        claims.push(await readJSON(file, { privateFile: true, maxBytes: 16 * 1024 }));
+        break;
+      } catch (error) {
+        if (error.code === 'ENOENT') break;
+        if (error.code === 'FILE_CHANGED' && attempt < 2) continue;
+        fail('RECOVERY_IN_PROGRESS', 'Recovery contender evidence is unstable or unreadable. Admission stays blocked.');
+      }
     }
   }
   return claims;

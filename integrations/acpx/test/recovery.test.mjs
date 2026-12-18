@@ -105,7 +105,8 @@ test('unregistered worktree-shaped cwd has no new state, runtime or receipt',asy
 // Exercise the independent promises exposed by the public runtime contract.
 // No process is spawned: the base double provides lifecycle admission/exit.
 async function controlled(t,kind,{timeoutMs=100}={}) {
- const f=await fixture({timeoutMs});f.processEvidence=lifecycleEvidence(f.syntheticPid);t.after(f.cleanup);const api=fakeAcpx(),create=api.createAcpRuntime.bind(api);
+ const f=await fixture({timeoutMs});f.processEvidence=lifecycleEvidence(f.syntheticPid);t.after(f.cleanup);
+ const api=fakeAcpx({pid:f.syntheticPid}),create=api.createAcpRuntime.bind(api);
  const began=deferred(),release=deferred();let cancels=0;let optionsSeen;
  api.createAcpRuntime=options=>{
   const runtime=create(options),close=runtime.close.bind(runtime),result=deferred(),stream=deferred(),sent=deferred();
@@ -146,12 +147,23 @@ async function controlled(t,kind,{timeoutMs=100}={}) {
 let journalSerial=0;
 const engineRun=async(f,extra={})=>{
  const requestId=`00000000-0000-0000-0000-${String(++journalSerial).padStart(12,'0')}`;
- const workspaceKey=digest(f.cwd);
- const owner=await createAdmissionOwner({session:f.binding.id,requestId,cwd:f.cwd,route:'worker',permissions:'read',workspaceKey,processEvidence:f.processEvidence});
- await initializeLifecycleJournal({config:f.config,owner});
- const lifecycleJournal=createLifecycleJournal({config:f.config,owner});
- return executeTurn({config:f.config,selection:f.selection,binding:f.binding,text:'synthetic only',isNew:true,acpx:f.api,requestId,
+ // Keep disk latency out of the synthetic launch's 100ms setup budget.
+ // The lock recovery cases below exercise the on-disk journal.
+ const lifecycle = [];
+ const lifecycleJournal = {
+  async admitted(id) { lifecycle.push(['admitted', id]); },
+  async spawned({ launchId, process }) { lifecycle.push(['spawned', launchId, process.pid]); },
+  async exited(id) { lifecycle.push(['exited', id]); },
+  async finish() { lifecycle.push(['finished']); },
+ };
+ const receipt=await executeTurn({config:f.config,selection:f.selection,binding:f.binding,text:'synthetic only',isNew:true,acpx:f.api,requestId,
   lifecycleJournal,processEvidence:f.processEvidence,...extra});
+ const launchId = lifecycle[0]?.[1];
+ assert.ok(launchId);
+ assert.deepEqual(lifecycle, [
+  ['admitted', launchId], ['spawned', launchId, f.syntheticPid], ['exited', launchId], ['finished'],
+ ]);
+ return receipt;
 };
 test('deadline is monotonic across cooperative end_turn, late stream, and cleanup',async t=>{
  const f=await controlled(t,'late-stream');const r=await engineRun(f);

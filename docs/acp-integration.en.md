@@ -647,6 +647,9 @@ reconciliation, the coordinator can call:
 node "$ENTRY" recover --config "$CONFIG" --session UUID --attest-stopped --confirm TOKEN
 ```
 
+Each contender atomically replaces its claim when it publishes its ticket. If a reader
+hits `FILE_CHANGED` while opening that file, it retries the same path up to twice with
+full validation. Persistent changes or malformed records block recovery.
 Recovery re-reads identity under an exclusive claim. Unavailable current process inspection,
 known-live processes, changed bindings/owners/journals and mismatched pairs are refused.
 Legacy evidence may omit fields never recorded by the old schema, but still requires current

@@ -144,6 +144,38 @@ test('verified prior boot recovers automatically only on the same host', async t
   const r = await recoverExactLockPair(f.args);
   assert.equal(r.execution_stop, 'verified_prior_boot'); assert.equal(r.prior_task_outcome, 'unknown');
 });
+for (const change of ['ticket', 'repeated', 'malformed']) test(`recovery claim replacement at open: ${change}`, async t => {
+  const f = await stopped(t, { failed: true });
+  const id = randomUUID();
+  const file = path.join(f.config.stateDir, 'recovery-claims', `${id}.json`);
+  const claim = {
+    schema: 'cwr.acp.recovery-claim/1', fence_id: id, ticket: 0, choosing: true,
+    created_at: new Date().toISOString(), boot: 'prior-synthetic-boot',
+    owner: { identity: await f.evidence.identity(process.pid) },
+  };
+  await atomicJSON(file, claim);
+  let reads = 0;
+  const open = fs.open;
+  fs.open = async (target, ...args) => {
+    // Publish between the reader's lstat and open, as another contender can.
+    if (target === file && (++reads === 1 || change === 'repeated')) {
+      await atomicJSON(file, { ...claim, choosing: false, ticket: reads });
+      if (change === 'malformed') await fs.writeFile(file, '{');
+    }
+    return open(target, ...args);
+  };
+  try {
+    if (change === 'ticket') {
+      assert.equal((await recoverExactLockPair(f.args)).status, 'quarantined');
+      assert.ok(reads >= 2);
+    } else {
+      await assert.rejects(recoverExactLockPair(f.args), { code: 'RECOVERY_IN_PROGRESS' });
+      assert.equal(reads, change === 'repeated' ? 3 : 2);
+      await noRecovery(f);
+    }
+    await fs.stat(file);
+  } finally { fs.open = open; }
+});
 test('two healthy recovery contenders both settle and quarantine the old pair once', async t => {
   const f = await stopped(t, { failed: true }); const started = performance.now();
   const results = await Promise.all([recoverExactLockPair(f.args), recoverExactLockPair(f.args)]);

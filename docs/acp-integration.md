@@ -486,6 +486,8 @@ host process inspector，正常执行照常可用，当前版本的锁恢复保�
 node "$ENTRY" recover --config "$CONFIG" --session UUID --attest-stopped --confirm TOKEN
 ```
 
+恢复进程发布排队序号时会原子替换自己的 claim。若另一进程恰好在打开文件时遇到
+`FILE_CHANGED`，会对该路径最多重读两次，每次重新校验。持续变化或损坏的记录会阻止恢复。
 恢复在独占 claim 内重新读取身份；当前进程取证失败、known-live 进程、变化的 binding、
 owner、journal 或不匹配锁对都会拒绝。legacy 允许缺少旧版未记录的字段，但仍须取得当前
 owner/adapter PID 观察。只读检查按固定 acpx 的 disk schema 读取其 store；adapter 自管的

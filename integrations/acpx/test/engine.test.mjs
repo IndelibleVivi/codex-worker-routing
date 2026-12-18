@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { executeTurn, closeBinding, validateResume, workOrder, runtimeOptions } from '../src/engine.mjs';
-import { readJSON, paths } from '../src/state.mjs';
+import { loadBinding, readJSON, paths } from '../src/state.mjs';
 import { fixture, fakeAcpx, lifecycleEvidence, deferred, sleep } from './helpers.mjs';
 import { createAdmissionOwner, initializeLifecycleJournal, createLifecycleJournal } from '../src/lock-recovery.mjs';
 import { digest } from '../src/state.mjs';
@@ -108,7 +108,7 @@ test('activity persistence failure is additive, retains prompt acknowledgement a
  try {
   requestId=await started.promise;
   const end=Date.now()+2000;
-  while(!(await readJSON(p.binding,{privateFile:true})).active_turn?.prompt_started_at){
+  while(!(await loadBinding(f.config.stateDir, f.binding.id)).active_turn?.prompt_started_at){
    assert.ok(Date.now()<end,'prompt acknowledgement was not retained');await sleep(5);
   }
   await fs.unlink(p.activity);
@@ -296,10 +296,10 @@ test('a started turn writes an active-turn marker that is cleared on terminal',a
  const pending=run(f);
  let seen,receipt;
  try {
-   // startTurn can only be reached after the durable marker write. Keep the
-   // runtime gated while reading, so Windows does not race rename with a reader.
+   // The gate holds the result, but prompt acknowledgement can still
+   // replace the binding during a read. Use the same reader as status.
    await Promise.race([started.promise,pending.then(()=>assert.fail('Turn ended before start'))]);
-   seen=(await readJSON(bindingPath,{privateFile:true})).active_turn;
+   seen=(await loadBinding(f.config.stateDir, f.binding.id)).active_turn;
  } finally { gate.resolve();receipt=await pending; }
  assert.equal(seen?.request_id,receipt.request_id);
  assert.equal((await readJSON(bindingPath,{privateFile:true})).active_turn,undefined);
