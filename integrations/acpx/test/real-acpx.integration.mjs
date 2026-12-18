@@ -374,6 +374,13 @@ test('REAL acpx: cancelling one shared-home turn does not cancel the other',asyn
  assert.notEqual(otherDone.receipt.session_id,cancelledId);
  assert.notEqual(otherDone.receipt.runtime_status,'cancelled','a single cancel must not cancel the sibling session');
 });
+function assertBatchExit(job, expectedStatus) {
+ const { id, error_code, exit_code, output_received } = job;
+ const detail = JSON.stringify({ id, error_code, exit_code, output_received });
+ assert.equal(job.runtime_status, expectedStatus, detail);
+ assert.equal(job.cleanup, 'confirmed', detail);
+}
+
 test('REAL acpx: batch runs two jobs as real subprocesses and expands decision impacts',async t=>{
  await loadAcpx();
  const f=ownFixture(t,await fixture({argv:[process.execPath,agent],timeoutMs:5000}));
@@ -393,7 +400,7 @@ test('REAL acpx: batch runs two jobs as real subprocesses and expands decision i
  assert.equal(receipt.jobs.length,2);
  for(const j of receipt.jobs){
   assert.ok(j.start_handle,'each job must expose a machine start handle');
-  assert.equal(j.runtime_status,'completed');assert.equal(j.cleanup,'confirmed');
+  assertBatchExit(j, 'completed');
   // deliver defaults to true: the synthetic adapter echoes a cwr-delivery block,
   // so each result carries the bounded worker-reported projection. A clean
   // completed+ready result has no candidate follow-up.
@@ -499,8 +506,7 @@ test('REAL batch: a parent cancellation reaches its child through the canonical 
  assert.equal(result.code,1,result.stderr);
  assert.equal(result.receipt.status,'partial');assert.equal(result.receipt.cancelled,true);
  assert.equal(result.receipt.jobs.length,1,'queued work must not launch after cancellation');
- assert.equal(result.receipt.jobs[0].runtime_status,'cancelled');
- assert.equal(result.receipt.jobs[0].cleanup,'confirmed');
+ assertBatchExit(result.receipt.jobs[0], 'cancelled');
  const audit=(await fs.readFile(path.join(f.selection.route.workerHome,'fixture-audit.ndjson'),'utf8')).trim().split('\n').map(JSON.parse);
  assert.equal(audit.filter(e=>e.method==='session/prompt').length,1);
  assert.ok(audit.some(e=>e.method==='session/cancel'));

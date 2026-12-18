@@ -13,7 +13,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { Fault, atomicJSON, privateDir, readJSON, loadBinding, requestCancel, digest } from './state.mjs';
-import { loadConfig, readAmbient, readOrder } from './config.mjs';
+import { loadConfig, readAmbient, readOrder, RUNTIME_CLOSE_MS } from './config.mjs';
 import { deliveryFile, readDelivery, collectArtifactReference } from './delivery.mjs';
 import { normalizeJobDependencies, validateDependencyGraph } from './dependencies.mjs';
 
@@ -201,20 +201,47 @@ function spawnJob({ cliPath, configFile, stateDir, expectedAdmission, job, handl
     child.on('error', e => { spawnError = e.code ?? 'SPAWN_ERROR'; });
     child.on('close', (code, signal) => resolve({ code: code ?? spawnError ?? signal, signal, stdout, stderr, stdoutTruncated, stderrTruncated }));
   });
-  const stop = () => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
+  let requestingCancel = false;
+  const stop = async () => {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null || requestingCancel) return;
     // The canonical nonce mailbox works on every platform, including Windows
     // where process signals can terminate a CLI without running its JS handler.
-    void (async () => {
-      const h = await captureHandle(handleFile);
+    const h = await captureHandle(handleFile);
+    // Both the signal handler and the final drain can observe the handle.
+    if (requestingCancel || child.exitCode !== null || child.signalCode !== null) return;
+    try {
       if (!h) throw new Fault('HANDLE_MISSING', 'Owned start handle is unavailable.');
+      requestingCancel = true;
       await requestCancel({ stateDir }, { id: h.session_id }, { requestId: h.request_id, pid: child.pid });
-    })().catch(() => {
+      // Allow Windows close and receipt I/O only after a verified mailbox write.
+      if (process.platform === 'win32') handle.cancelWaitMs = RUNTIME_CLOSE_MS + 3000;
+    } catch {
+      requestingCancel = false;
       if (process.platform !== 'win32') try { child.kill('SIGTERM'); } catch { /* gone */ }
-    });
+    }
   };
   const abandon = () => { child.stdout.destroy(); child.stderr.destroy(); child.unref(); };
-  return { child, done, stop, abandon };
+  const handle = { child, done, stop, abandon, cancelWaitMs: SETTLE_MS };
+  return handle;
+}
+
+async function settleChild({ record }) {
+  clearInterval(record.poll);
+  const { handle } = record;
+  handle.stop();
+  const done = handle.done.catch(() => null);
+  const wait = async ms => {
+    let timer;
+    const expired = new Promise(resolve => { timer = setTimeout(resolve, ms); });
+    const out = await Promise.race([done, expired]);
+    clearTimeout(timer);
+    return out;
+  };
+  // A missing handle or a stalled mailbox write cannot extend this wait.
+  let out = await wait(SETTLE_MS);
+  if (!out && handle.cancelWaitMs > SETTLE_MS) out = await wait(handle.cancelWaitMs - SETTLE_MS);
+  if (!out) handle.abandon?.();
+  return { record, out };
 }
 
 function parseReceipt(stdout) {
@@ -877,7 +904,7 @@ export async function runBatch({ config, opt, deps = {}, output, text, cliPath }
           if (h) { handles.set(entry.job.id, h); await writeIndex('running').catch(() => {}); }
         }, 50);
         handle.done.then(() => clearInterval(poll));
-        record.promise = handle.done.then(out => { record.settled = out; return { out, record }; });
+        record.promise = handle.done.then(out => ({ out, record }));
       }
       if (!running.size) break;
       const finisher = await Promise.race([...running.values()].map(r => r.record.promise).concat(interrupted));
@@ -893,16 +920,10 @@ export async function runBatch({ config, opt, deps = {}, output, text, cliPath }
     // A drain iteration already removed finished jobs; these are genuinely
     // outstanding (e.g. the parent was interrupted). Never claim cancel-by-handle
     // unless the child actually exits within the bounded wait.
-    const outstanding = [...running.values()];
-    const settle = outstanding.map(r => r.record.handle.done.catch(() => {}));
-    for (const r of outstanding) { clearInterval(r.record.poll); r.record.handle.stop(); }
-    let settleTimer;
-    await Promise.race([Promise.all(settle), new Promise(res => { settleTimer = setTimeout(res, SETTLE_MS); })]);
-    clearTimeout(settleTimer);
+    const outstanding = await Promise.all([...running.values()].map(settleChild));
     for (const r of outstanding) {
-      if (r.record.settled) await collectResult(r.record.settled, r.record);
+      if (r.out) await collectResult(r.out, r.record);
       else {
-        r.record.handle.abandon?.();
         // One FINAL handle read at the end of the bounded wait: a child that was
         // launched before cancellation may publish its start handle only after
         // the last poll (e.g. it acquired its locks during settlement). Persist

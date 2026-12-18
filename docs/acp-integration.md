@@ -440,10 +440,11 @@ CWR 通过公开 `startTurn({timeoutMs: 0})` 关闭所固定 acpx 版本内部�
 
 超时或 operator 取消先确定本轮失败/取消，再执行清理；迟到的 completed/end_turn 不能
 覆盖它。`TURN_TIMEOUT` 不会返回退出码 0，partial output 继续保存。事件流排空、取消
-应答、执行结算和连接关闭各有默认 8 秒收尾上限；它们不延长已经结束的任务预算。
+应答和执行结算各自默认最多等 8 秒。关闭 runtime 时，Windows 默认最多等 12 秒，
+给进程检查和会话保存留出时间。其他平台默认最多等 8 秒。收尾时间独立于任务预算。
 清理结果单独记录，unknown/unconfirmed 不能被成功文本抹掉。历史回执不重算。
 
-如果初始化失败、超时或被取消时还没拿到 session handle，CLI 会在同一清理时限内调用
+如果初始化失败、超时或被取消时还没拿到 session handle，CLI 会在对应平台的关闭时限内调用
 `shutdown()`，关闭本轮 runtime 持有的连接。原始失败或取消结果会保留。初始化仍未结束、
 关闭失败或缺少进程退出证据时，回执会标记 `cleanup: unconfirmed` 并保留锁。
 启动后没有自动重试或 native/ACP 静默 fallback；启动前的有限选择见[默认与备用](#默认与备用)。提交后丢失回执时，先查 status 与已保存 receipt。

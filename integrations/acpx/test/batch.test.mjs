@@ -750,6 +750,47 @@ test('a parent cancellation settles boundedly even if an owned child does not ac
   assert.equal(out.at(-1).cancelled, true);
 });
 
+test('a delivered cancellation can outlast the ordinary wait without extending a sibling', async t => {
+  const base = await jobRoot(t);
+  const a = path.join(base, 'a'), b = path.join(base, 'b');
+  const { f, manifestFile, out } = await batchFixture(t, [
+    job({ id: 'a', cwd: a, file: path.join(a, 'o.md'), deliver: false }),
+    job({ id: 'b', route: 'backup', cwd: b, file: path.join(b, 'o.md'), deliver: false }),
+  ]);
+  const cfg = { ...f.config, routes: { ...f.config.routes,
+    backup: { ...f.config.routes.worker, workerHome: path.join(f.root, 'backup-home') } } };
+  const events = [];
+  const spawnJob = ({ job }) => {
+    if (job.id === 'b') {
+      setImmediate(() => process.emit('SIGINT'));
+      return { done: new Promise(() => {}), stop() {}, abandon: () => events.push('b expired') };
+    }
+    let finish;
+    const child = {
+      done: new Promise(resolve => { finish = resolve; }),
+      stop() {
+        if (child.cancelWaitMs) return;
+        child.cancelWaitMs = 15000;
+        setTimeout(() => {
+          events.push('a exited');
+          const receipt = { schema: 'cwr.acp.receipt/1', session_id: uuid(), request_id: uuid(),
+            runtime_status: 'cancelled', cleanup: 'confirmed' };
+          finish({ code: 1, stdout: JSON.stringify(receipt), stderr: '' });
+        }, 5250);
+      },
+    };
+    return child;
+  };
+  const code = await runBatch({ config: { configPath: f.configFile }, opt: { manifest: manifestFile },
+    deps: { loadConfig: async () => cfg, spawnJob }, output: r => out.push(r), cliPath: 'cli.mjs' });
+  assert.equal(code, 1);
+  assert.deepEqual(events, ['b expired', 'a exited']);
+  const [first, second] = out.at(-1).jobs;
+  assert.equal(first.runtime_status, 'cancelled');
+  assert.equal(first.cleanup, 'confirmed');
+  assert.equal(second.cleanup, 'unconfirmed');
+});
+
 // Cancellation lands DURING the admission config reload: the scheduler must
 // re-check the live cancelled state after the await, before spawn. Asserting the
 // final status alone would miss this — the broken shape also ended `partial`.

@@ -181,10 +181,12 @@ own budget truncate stderr only (visible as `stderr_truncated`) and cannot starv
 receipt; once stdout itself is truncated, the retained prefix is refused as a receipt even when it
 happens to parse as valid JSON, and the job lands in missing.
 
-When a parent stops, launch no new items and request cancellation from its owned CLI processes,
-then wait boundedly for cleanup. Unsettled operations remain unconfirmed. At the end of the bounded
-wait, children without a captured handle get one final real read: a late-published handle is
-retained in the index as an observed recovery clue. Only a handle matching the job identity
+On shutdown the parent closes admission, requests cancellation from its owned CLI processes
+and waits for them in parallel for up to 5 seconds. On Windows, the parent allows up to
+15 seconds in total for each child whose PID, session and request it verifies and whose
+cancellation it posts to the matching nonce mailbox within the first 5 seconds.
+Unsettled operations remain unconfirmed. After the wait, the parent checks once more for
+any missing handles and records late arrivals in the index for recovery. Only a handle matching the job identity
 enters the trusted result start_handle; cleanup stays unconfirmed. A mismatched handle must
 not be used as an authorized control target. Ambiguous submission or unknown cleanup preserves recoverable state;
 a missing report does not authorize replaying a write order. Healthy progress stays in

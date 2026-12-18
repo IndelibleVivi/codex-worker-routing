@@ -135,12 +135,12 @@ test('an absent runtime event interface is explicit and cannot fabricate a norma
 });
 test('a held prompt acknowledgement write cannot delay deadline cancellation or overwrite a finalized binding',async t=>{
  const f=await setup(t);const create=f.api.createAcpRuntime.bind(f.api),cancelled=deferred(),writeGate=deferred(),writeDone=deferred();
- const turnResult=deferred(),eventsDone=deferred();
+ const turnResult=deferred(),eventsDone=deferred(),writeHeld=deferred();
  f.api.createAcpRuntime=options=>{
   const runtime=create(options);
   runtime.startTurn=()=>({promptStarted:Promise.resolve(),result:turnResult.promise,
    events:{async *[Symbol.asyncIterator](){await eventsDone.promise;}},
-   cancel:async()=>{cancelled.resolve();turnResult.resolve({status:'cancelled'});eventsDone.resolve();},
+   cancel:async()=>{cancelled.resolve(held);turnResult.resolve({status:'cancelled'});eventsDone.resolve();},
    closeStream:async()=>eventsDone.resolve(),
   });
   return runtime;
@@ -149,17 +149,21 @@ test('a held prompt acknowledgement write cannot delay deadline cancellation or 
  let held=false,receipt;
  fs.rename=async(from,to)=>{
   if(to===p.binding&&!held&&JSON.parse(await fs.readFile(from,'utf8')).active_turn?.prompt_started_at){
-   held=true;await writeGate.promise;
+   held=true;writeHeld.resolve();await writeGate.promise;
    try{return await rename(from,to);}finally{writeDone.resolve();}
   }
   return rename(from,to);
  };
- const pending=run(f,{selection:{...f.selection,route:{...f.selection.route,timeoutMs:100}},cleanupMs:50});
+ // The route also bounds initialization. Start the cancellation watchdog only
+ // once the acknowledgement write is held, after the launch journal is ready.
+ const pending=run(f,{selection:{...f.selection,route:{...f.selection.route,timeoutMs:500}},cleanupMs:50});
  let cancelWait;
  try {
-  await Promise.race([cancelled.promise,new Promise((_,reject)=>{cancelWait=setTimeout(()=>reject(new Error('task deadline did not cancel while acknowledgement persistence was held')),750);})]);
-  assert.equal(held,true);
+  await Promise.race([writeHeld.promise,pending.then(r=>assert.fail(`Turn ended before the held write: ${r.error_code}`))]);
+  const heldAtCancel=await Promise.race([cancelled.promise,new Promise((_,reject)=>{cancelWait=setTimeout(()=>reject(new Error('task deadline did not cancel while acknowledgement persistence was held')),750);})]);
+  assert.equal(heldAtCancel,true);
   receipt=await pending;
+  assert.equal(receipt.budget.task_ms,500);
   assert.equal(receipt.error_code,'TURN_TIMEOUT');assert.equal(receipt.runtime_status,'failed');assert.equal(receipt.cleanup,'unconfirmed');
   const before=await readJSON(p.binding,{privateFile:true});
   assert.equal(before.active_turn.request_id,receipt.request_id);assert.equal(before.active_turn.prompt_started_at,undefined);

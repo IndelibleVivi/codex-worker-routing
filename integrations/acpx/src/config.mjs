@@ -4,6 +4,10 @@ import path from 'node:path';
 import os from 'node:os';
 import { Fault, readJSON, regular, privateDir, within, digest } from './state.mjs';
 
+// On Windows acpx may spend its full 8s agent cleanup budget on process
+// inspection and exit. Allow the enclosing close to finish saving the session.
+export const RUNTIME_CLOSE_MS = process.platform === 'win32' ? 12000 : 8000;
+
 function exact(obj, keys, where) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Fault('BAD_CONFIG', `${where} must be an object.`);
   if (Object.keys(obj).some(k => !keys.includes(k))) throw new Fault('BAD_CONFIG', `Unknown field in ${where}.`);

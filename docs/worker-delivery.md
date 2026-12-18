@@ -148,7 +148,9 @@ start handle 记录 `locks_held`；adapter 初始化与 prompt acknowledgement �
 （结果中 `stderr_truncated` 保持可见），不会挤占机器回执空间；stdout 一旦被截断，
 保留前缀即使恰好是合法 JSON 也拒绝当作回执，该项计入 missing。
 
-父进程停止时不再启动新项，向已拥有的 CLI 发出取消请求，并有界等待其 cleanup；
+父进程停止时不再启动新项，向已拥有的 CLI 发出取消请求，并行等待各子进程退出，
+默认最多等 5 秒。Windows 上，如果在这 5 秒内核对了进程 PID、session 和 request，
+并成功向对应的 nonce 邮箱投递取消请求，该子进程的等待上限延长到总计 15 秒。
 超过等待期限的执行保持 unconfirmed。有界等待结束时对尚未捕获句柄的子进程做最后一次
 实际读取：观察到的迟到句柄作为恢复线索保留在索引；只有与 job 身份匹配的句柄进入结果中的
 可信 start_handle，cleanup 仍保持 unconfirmed。不匹配的句柄不能用作获准的控制目标。

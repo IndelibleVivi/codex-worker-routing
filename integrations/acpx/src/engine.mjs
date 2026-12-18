@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { Fault, atomicJSON, privateDir, paths, digest } from './state.mjs';
-import { assertBindingIdentity } from './config.mjs';
+import { assertBindingIdentity, RUNTIME_CLOSE_MS } from './config.mjs';
 import { classifyTurn, planSessionMetadata, planContinuation } from './dispatch.mjs';
 import { createObservationCollector } from './observations.mjs';
 import { writeDeliverySidecar, MAX_MESSAGE_BYTES, utf8Prefix, DELIVERY_BLOCK_INSTRUCTIONS } from './delivery.mjs';
@@ -163,8 +163,9 @@ export function runtimeOptions(selection, store, processLifecycle, platform = pr
  * locks, environment isolation, and AbortController. Closing the CLI connection
  * keeps the provider conversation state; continue uses the saved handle directly.
  */
-export async function executeTurn({ config, selection, binding, text, isNew, acpx, signal, requestId = randomUUID(), cleanupMs = 8000, observer, deliver = false,
+export async function executeTurn({ config, selection, binding, text, isNew, acpx, signal, requestId = randomUUID(), cleanupMs: cleanupOverride, observer, deliver = false,
   lifecycleJournal, processEvidence }) {
+  const cleanupMs = cleanupOverride ?? 8000;
   const p = paths(config.stateDir, binding.id);
   // Dispatch collaboration metadata is captured for every ACP turn so a
   // responsibility stays classifiable even if later event recording fails. This
@@ -435,7 +436,7 @@ export async function executeTurn({ config, selection, binding, text, isNew, acp
         const release = handle
           ? runtime.close({ handle, reason: 'release CLI connection; retain conversation', discardPersistentState: false })
           : runtime.shutdown();
-        await deadline(release, cleanupMs, 'CLEANUP_TIMEOUT');
+        await deadline(release, cleanupOverride ?? RUNTIME_CLOSE_MS, 'CLEANUP_TIMEOUT');
       }
       await deadline(hooks.closeAdmission(), cleanupMs, 'CLEANUP_TIMEOUT');
       cleanup = hooks.liveSize() === 0 && hooks.admittedSize() === 0 && initSettled && turnSettled ? 'confirmed' : 'unconfirmed';

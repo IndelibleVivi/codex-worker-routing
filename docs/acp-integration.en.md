@@ -585,13 +585,14 @@ upgrading the dependency. Product code imports no private acpx modules.
 
 A timeout or operator cancellation fixes the failed/cancelled outcome before cleanup;
 a late completed/end_turn result cannot overwrite it. `TURN_TIMEOUT` never exits 0, and
-partial output remains available. Event drain, cancel acknowledgement, turn settlement and
-connection close each have an 8-second default cleanup bound; they do not extend an ended
-task budget. Cleanup is reported separately; success text cannot erase unknown/unconfirmed
+partial output remains available. Event drain, cancel acknowledgement and turn settlement
+each have an 8-second default limit. Runtime close allows up to 12 seconds on Windows for
+process inspection and session persistence, and 8 seconds elsewhere. Cleanup runs outside
+the task budget and has its own result. Success text cannot override unknown or unconfirmed
 cleanup. Historical receipts are not recalculated.
 
 If initialization fails, times out or is cancelled before a session handle arrives, the
-CLI calls `shutdown()` on this turn's runtime under the same cleanup bound. The original
+CLI calls `shutdown()` on this turn's runtime under the platform's close limit. The original
 failure or cancellation stands. Pending initialization, failed shutdown or missing process
 exit evidence leaves cleanup unconfirmed and the locks in place.
 
