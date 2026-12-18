@@ -8,6 +8,64 @@ import { fixture,fakeAcpx,sleep,deferred,lifecycleEvidence } from './helpers.mjs
 async function setup(t,behavior={}){const f=await fixture();f.processEvidence=lifecycleEvidence(f.syntheticPid);t.after(f.cleanup);const api=fakeAcpx(behavior),results=[];return {...f,api,results,deps:{loadAcpx:async()=>api,replaceEnvironment:()=>{},output:r=>results.push(r),progress:()=>{},processEvidence:f.processEvidence}}}
 const args=f=>['run','--permissions', 'read', '--config',f.configFile,'--route','worker','--cwd',f.cwd,'--file',f.orderFile];
 
+test('Windows process snapshot under the isolated CLI environment', {skip:process.platform !== 'win32'}, async t => {
+ const {execFile} = await import('node:child_process');
+ const {buildEnvironment,prepareHome} = await import('../src/config.mjs');
+ const f = await fixture({argv:[process.execPath,path.resolve('test/fixture-acp-agent.mjs')],timeoutMs:5000});
+ t.after(f.cleanup);
+ const wrapper = `
+  import {subscribe} from 'node:diagnostics_channel';
+  import {main} from './src/cli.mjs';
+  const start = Date.now();
+  subscribe('child_process', ({process:child}) => {
+   child.once('spawn', () => {
+    const shell = /powershell[.]exe$/i.test(child.spawnfile);
+    const at = Date.now()-start;
+    let out=0, err=0;
+    if(shell) {
+     child.stdout.on('data', b => { out+=b.length; });
+     child.stderr.on('data', b => { err+=b.length; });
+    }
+    child.once('close', (code, signal) => console.error('launch', JSON.stringify({
+     at,shell,eof:child.stdin?.writableEnded,code,signal,out,err,ms:Date.now()-start-at
+    })));
+   });
+  });
+  process.exitCode = await main(process.argv.slice(1), {progress:()=>{},output:receipt=>console.error('terminal',receipt.runtime_status,receipt.error_code,receipt.cleanup)});
+ `;
+ const result = await new Promise(resolve => execFile(process.execPath, ['--input-type=module','-e',wrapper,...args(f)],
+  {timeout:30000}, (error,stdout,stderr) => {
+   t.diagnostic(stderr.split(/\r?\n/).filter(s=>/^(launch|terminal) /.test(s)).join(' '));
+   resolve(error?.code ?? (error ? 'timeout' : 0));
+  }));
+ const shell = path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+ const flags = ['-NoLogo','-NoProfile','-NonInteractive','-Command'];
+ const query = ["$ErrorActionPreference = 'Stop'","'entered'","Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate | ForEach-Object {",
+  "if ($null -ne $_.CreationDate) {","'{0} {1} 0 S {2}' -f $_.ProcessId,$_.ParentProcessId,$_.CreationDate.ToUniversalTime().ToString('o')","}","}"].join('\n');
+ const modules = path.join(path.dirname(shell),'Modules');
+ const system = ['SystemDrive','ProgramFiles','ProgramData','CommonProgramFiles','ProgramW6432','ALLUSERSPROFILE'];
+ const host = ['COMPUTERNAME','OS','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','PROCESSOR_IDENTIFIER'];
+ const select = names => Object.fromEntries(names.filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
+ const cases = {isolated:{},openPipe:{},simple:{},modules:{PSModulePath:modules},system:select(system),host:select(host),
+  drive:select(['SystemDrive']),program:select(['ProgramFiles']),computer:select(['COMPUTERNAME']),
+  combined:select([...system,...host]),minimalPath:{PATH:path.dirname(shell)}};
+ for (const [name,overrides] of Object.entries(cases)) {
+  const route = {...f.selection.route,workerHome:path.join(f.root,name)};
+  await prepareHome(route);
+  const env = {...buildEnvironment(route),...overrides};
+  await new Promise(resolve => {
+   const start=Date.now();
+   const child=execFile(shell,[...flags,name==='simple' ? "'entered'" : query],{env,timeout:5500,windowsHide:true},(error,stdout,stderr)=>{
+    t.diagnostic(JSON.stringify({name,ms:Date.now()-start,entered:stdout.includes('entered'),rows:stdout.split('\n').length,
+     err:stderr.length,code:error?.code,signal:error?.signal}));
+    resolve();
+   });
+   if(name!=='openPipe')child.stdin.end();
+  });
+ }
+ assert.equal(result,0);
+});
+
 test('CLI parser refuses unknown/duplicate flags and unknown verbs',()=>{for(const a of [['forget'],['run','--route','x'],['status','--config','a','--session','b','--oops','x'],['status','--config','a','--config','b']])assert.throws(()=>parseArgs(a),{code:'USAGE'})});
 test('bare --help and <known-command> --help both return help',()=>{
  for(const a of [[],['--help'],['help'],['dashboard','--help'],['run','--help'],['stats','--help'],['pending','--help'],['record','--help'],['continue','--help']])
