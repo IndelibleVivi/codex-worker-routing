@@ -634,6 +634,10 @@ Codex tools can start their own sessions/process groups, so same-boot postlaunch
 still requires coordinator reconciliation. Windows has no supported host process
 inspector here: normal execution remains available, while lock recovery fails closed.
 
+On Linux, a process can exit while the CLI reads `/proc/<pid>/stat`. The inspector
+skips that row on `ENOENT` or `ESRCH` and continues checking the other processes.
+Permission errors still make the snapshot unavailable.
+
 On `RECOVERY_REQUIRED` or `BUSY_OR_UNRECONCILED`, the agent owns routine recovery within
 current authority: inspect the exact session/cwd in the error, check the original owner,
 adapter, actual tool lifecycle and existing artifacts, independently establish writer stop,

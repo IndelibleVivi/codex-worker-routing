@@ -474,6 +474,9 @@ status 从不修复或释放任何锁。
 session/process group，因此同 boot 的 postlaunch 任务仍需协调者核查。Windows 没有受支持的
 host process inspector，正常执行照常可用，当前版本的锁恢复保守阻断。
 
+在 Linux 上，进程可能在 CLI 读取 `/proc/<pid>/stat` 期间退出。遇到 `ENOENT` 或
+`ESRCH` 时，CLI 跳过该行，继续检查其余进程。权限错误仍会使整份快照不可用。
+
 遇到 `RECOVERY_REQUIRED` 或 `BUSY_OR_UNRECONCILED` 时，agent 在当前授权内负责接住恢复：
 用报错中的 exact session/cwd 只读检查，核对原 owner、adapter、实际 tool 生命周期和已有成果，
 独立确认原 writer 已停止后使用正式入口，再提交本次预定的新工单一次。可解决的旧锁无需把

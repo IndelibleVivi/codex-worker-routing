@@ -42,6 +42,30 @@ async function cleanupPid(pid) {
   try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
 }
 
+test('Linux process inspection tolerates exit during a stat read and still rejects denied inspection', async t => {
+  const evidence = createProcessEvidence({ platform: 'linux' });
+  t.mock.method(fs, 'readdir', async dir => {
+    assert.equal(dir, '/proc');
+    return ['41', '42'];
+  });
+  let failure;
+  t.mock.method(fs, 'readFile', async file => {
+    if (file === '/proc/41/stat') throw Object.assign(new Error('stat read failed'), { code: failure });
+    assert.equal(file, '/proc/42/stat');
+    // Fields 6 through 21 are unused. Field 22 identifies the process start.
+    return ['42', '(fixture)', 'S', '1', '42', ...Array(16).fill('0'), '12345'].join(' ');
+  });
+  for (failure of ['ESRCH', 'ENOENT']) {
+    const rows = await evidence.snapshot();
+    assert.deepEqual(rows.map(identityKey), ['42:12345']);
+  }
+  for (failure of ['EACCES', 'EPERM']) {
+    await assert.rejects(evidence.snapshot(), { code: 'PROCESS_IDENTITY_UNAVAILABLE' });
+  }
+  failure = 'EIO';
+  await assert.rejects(evidence.snapshot(), { code: 'EIO' });
+});
+
 test('real process inspector distinguishes same-boot live identity from exit and PID reuse', { skip: !['darwin', 'linux'].includes(process.platform) }, async t => {
   const f = await fixture(); t.after(f.cleanup);
   const evidence = createProcessEvidence();

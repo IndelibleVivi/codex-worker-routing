@@ -43,7 +43,8 @@ async function linuxSnapshot() {
       const start = rest[19];
       rows.push(processIdentity(Number(name), ppid, pgrp, start));
     } catch (error) {
-      if (error.code === 'ENOENT') continue;
+      // A process can exit before stat is opened (ENOENT) or while it is read (ESRCH).
+      if (error.code === 'ENOENT' || error.code === 'ESRCH') continue;
       if (['EACCES', 'EPERM'].includes(error.code))
         throw Object.assign(new Error('Linux process inspection is denied.'), { code: 'PROCESS_IDENTITY_UNAVAILABLE' });
       throw error;
