@@ -22,6 +22,10 @@ dependency. The rabbit, dog and bear in the adjacent themes are native SVG drawi
 this project, maintained by `integrations/acpx/src/mascots.mjs`, preserving the same
 family's design language.
 
+The directory seal and composer icon are PNG exports of the same folded-ear cat.
+[The icon renderer](integrations/plugin/render-icons.cjs) adds the stitched border
+and the light outline for small sizes. The plugin uses the exported files directly.
+
 Dispatch's compact workbench, line product mark and separate share layout evolved from
 the v3 design candidates provided by this project; the candidates' synthetic data and
 simulated runtime situations were not migrated into the production data path. Actual

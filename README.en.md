@@ -18,7 +18,8 @@ is enough to start; tiny, nearly finished or solo work stays direct.
 
 ## 0.4 series: what changed
 
-Current source version: 0.4.4. Routing is provided by an instruction-only plugin; the
+This checkout contains plugin 0.4.5 and optional ACP integration 0.4.4.
+Routing is provided by an instruction-only plugin; the
 optional ACP integration connects a registered external coding agent through `acpx/runtime`;
 and the optional main-session integration uses a native `SessionStart` hook to load local
 private instructions automatically. There is no additional MCP server, job database,
@@ -206,6 +207,12 @@ concrete end-to-end example is
 [using the Command Code Provider API through Codex Router](docs/commandcode-via-codex-router.en.md).
 
 ## Installation
+
+The plugin includes three skills. Worker Routing delegates and verifies work, Swarm
+coordinates related tasks, and ACP Worker uses a separately configured external channel.
+Try “Plan the split and show how to check each task. Keep it to a plan.” Execution
+depends on the host's tools and permissions. See [plugin packaging](docs/installation.en.md#plugin-zip),
+[support](docs/support.en.md), [privacy](docs/privacy.en.md) and [terms of use](docs/terms.en.md).
 
 Open this repository in Codex and have the built-in plugin-creator install the plugin:
 

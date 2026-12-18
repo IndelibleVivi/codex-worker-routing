@@ -11,7 +11,7 @@ personal marketplace。保留一个 canonical source 和一个 discovery 入口�
 同名目录归属，不能覆盖其他插件。
 
 更新源码后，先用当前宿主的 `codex plugin marketplace list --json` 核对 marketplace
-和源目录；为插件 manifest 更新版本（本次为 `0.4.4`），再通过正式
+和源目录，核对源插件版本（本次为 `0.4.5`），再通过正式
 `codex plugin add worker-routing@MARKETPLACE --json` 重装。宿主若提供 bundled authoring
 helpers，也可用它们验证 marketplace / 更新 cachebuster；不要假设旧 helper 路径仍存在。
 不要热改 installed cache。安装后核对版本与源文件，并用新的主 session 验收 discovery。
@@ -20,6 +20,27 @@ helpers，也可用它们验证 marketplace / 更新 cachebuster；不要假设�
 说明不会自动刷新。已有 `routes.json` 与显式 `--route` 继续可用。
 可选加入 `routing.default` 后，日常换 ACP 渠道只修改这份 Git 外配置；不要在
 SessionStart 再复制当前 route 名。完整配置与撤回许可见[ACP 接入](acp-integration.md#默认与备用)。
+
+## 插件 ZIP
+
+在仓库根目录运行以下命令，用 Python 3 标准库构建并回读插件包。
+
+```sh
+python3 integrations/plugin/package_plugin.py
+```
+
+输出为 `.build/worker-routing-0.4.5-plugin.zip`，命令打印 SHA-256。ZIP 内只有
+`worker-routing/` 一层目录，包含三项技能及其参考资料和界面信息、两份清单、
+两张 PNG 和软件许可。请把这个 ZIP 交给接受插件包的导入入口。GitHub 源码归档另含
+测试、网站、ACP、Dispatch 与启动钩子。外部执行需要另行[配置 ACP](acp-integration.md)。
+原生委派依赖宿主提供的权限与工具。只想看方案时，可以明确说“只做分工计划”。
+
+维护者在 [plugin.json](../plugins/worker-routing/plugin.json) 更新版本与目录介绍后，
+运行 `python3 integrations/plugin/package_plugin.py --sync` 同步旧版 Codex 读取的
+`.codex-plugin/plugin.json`。常规构建会拒绝过期副本。新增参考资料时同步更新打包脚本清单。
+只有重绘图标时才需要 Node.js 和可供脚本加载的 `sharp`（本版用 0.35.5）。
+运行 `node integrations/plugin/render-icons.cjs` 从折耳猫矢量导出两张 PNG，再重新打包。
+构建完成后，目录提交、审核和发布各自有独立的状态。
 
 ## Delivery 与 swarm 升级
 

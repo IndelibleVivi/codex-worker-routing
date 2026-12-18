@@ -15,6 +15,9 @@ runtime 或外部 adapter 实现。`acpx` 及其传递依赖保持各自的第�
 `integrations/acpx/src/brand.mjs` 的矢量实现；概念图不属于运行依赖。相邻主题中的兔、狗、熊为本项目原生 SVG 绘制，
 由 `integrations/acpx/src/mascots.mjs` 维护，保留同一家族的造型语言。
 
+目录圆章和输入框图标的 PNG 来自同一只折耳猫。[导出脚本](integrations/plugin/render-icons.cjs)
+分别加入针脚边缘和适合小尺寸的浅色描边，插件直接使用导出的文件。
+
 Dispatch 的紧凑工作台、线条产品标识与独立分享排版由本项目提供的 v3 设计候选演进；
 候选的合成数据与模拟 runtime 情况没有迁入生产数据路径。实际统计由私有 receipts 投影。
 

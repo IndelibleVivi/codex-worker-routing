@@ -10,6 +10,13 @@ current goal, project contract, settled decisions and task record; this skill cr
 no second plan, acceptance authority or model/provider policy. Temporary workers follow
 [worker-role](references/worker-role.md) and do not route again or call Oracle.
 
+Work within the host's delegation rules and the user's request. For a plan or an
+explanation, describe the split, dependencies and acceptance checks without
+starting workers. A routing decision alone grants no permission to send data,
+spend money or run tools. If no authorized channel is available, do the parts
+you can directly and identify any step that needs a worker. Never claim a
+handoff or independent verification that did not take place.
+
 ## Choose a complete responsibility
 
 Before heavy execution, give a worker a bounded outcome it can independently investigate,

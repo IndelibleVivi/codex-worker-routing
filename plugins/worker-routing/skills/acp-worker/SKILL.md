@@ -10,6 +10,13 @@ Keep provider/model/default/fallback preferences outside the plugin. Use an inst
 validated runtime and an isolated engineering profile. Missing prerequisites do not
 permit copying credentials, personal instructions or installing a new route.
 
+The skills package contains instructions. Actual execution requires a local
+shell and the separate cwr-acp integration. If these are missing, explain the
+prerequisite and point to the [ACP setup guide](https://github.com/IndelibleVivi/codex-worker-routing/blob/main/docs/acp-integration.en.md).
+Before sending a task, ensure the user has authorized the receiving provider,
+the workspace content it may access and any usage costs. Keep credentials,
+private conversations and unrelated project data out of the order.
+
 The companion worker-routing skill owns responsibility, acceptance and recovery
 judgment. This page owns the ACP call. The canonical CLI sends the packaged core
 worker contract on every run and continuation; the coordinator adds only the outcome,

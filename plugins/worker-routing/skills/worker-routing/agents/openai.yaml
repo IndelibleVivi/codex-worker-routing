@@ -1,0 +1,5 @@
+interface:
+  display_name: "Worker Routing"
+  short_description: "Delegate coding work and check the result"
+  brand_color: "#51415F"
+  default_prompt: "Use $worker-routing to delegate the failing import test, then verify the fix and the evidence."

@@ -213,8 +213,9 @@ in all four palettes.
 project names, task titles or private detail. The export dialog offers separate product-mark and
 Canon-cat SVG downloads; theme companions appear in the seal.
 
-The plugin bundles a derived `assets/cat.svg`. After editing the mark, run `npm run brand:sync`
-in `integrations/acpx/`; the test suite checks the packaged copy matches.
+The plugin source includes a derived `assets/cat.svg`. After editing the mark, run
+`npm run brand:sync` in `integrations/acpx/`. The tests compare that copy to the source.
+The [plugin ZIP](installation.en.md#plugin-zip) uses PNG exports of the seal and cat face.
 
 ## Local boundaries
 

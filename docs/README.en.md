@@ -11,6 +11,9 @@ using it, begin with [your first delegated task](first-delegated-task.en.md). Or
 | Your first delegated task | [中文](first-delegated-task.md) | [English](first-delegated-task.en.md) |
 | Architecture overview | [中文](architecture.md) | [English](architecture.en.md) |
 | Installation, verification and recovery | [中文](installation.md) | [English](installation.en.md) |
+| Plugin support and troubleshooting | [中文](support.md) | [English](support.en.md) |
+| Privacy policy | [中文](privacy.md) | [English](privacy.en.md) |
+| Terms of use | [中文](terms.md) | [English](terms.en.md) |
 | Custom models in the native picker | [中文](native-model-picker.md) | [English](native-model-picker.en.md) |
 | Optional ACP integration | [中文](acp-integration.md) | [English](acp-integration.en.md) |
 | Worker delivery and finite batches | [中文](worker-delivery.md) | [English](worker-delivery.en.md) |

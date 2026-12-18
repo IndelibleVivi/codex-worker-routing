@@ -1,2 +1,7 @@
 # Keep the generated brand asset byte-identical to renderLogoSVG on every OS.
 plugins/worker-routing/assets/cat.svg text eol=lf
+# Keep the portable package and generated Codex manifest reproducible.
+plugins/worker-routing/**/*.json text eol=lf
+plugins/worker-routing/skills/**/*.md text eol=lf
+plugins/worker-routing/skills/**/*.yaml text eol=lf
+LICENSE text eol=lf

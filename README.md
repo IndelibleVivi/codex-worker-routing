@@ -16,7 +16,7 @@
 
 ## 0.4 系列：这次改变什么
 
-当前源码版本为 0.4.4。调度由一个 instruction-only plugin 提供；可选 ACP integration 通过
+当前源码中，插件版本为 0.4.5，可选 ACP 集成版本为 0.4.4。调度由一个 instruction-only plugin 提供；可选 ACP integration 通过
 `acpx/runtime` 连接已登记的外部 coding agent；可选的主会话集成使用原生 `SessionStart` hook
 自动加载本机私人说明。没有额外 MCP、job database、provider proxy 或固定 planner/tester/reviewer
 流水线。0.4 系列把重点从组件接线移到「一个能端到端背起整块责任」的 worker。
@@ -163,6 +163,11 @@ provider、key、套餐优先级和具体 fallback 选择始终留在 operator �
 端到端例子见[经 Codex Router 使用 Command Code Provider API](docs/commandcode-via-codex-router.md)。
 
 ## 安装
+
+插件包含三个技能。Worker Routing 负责委派与验收，Swarm 协调一组相关任务，ACP Worker
+使用另行配置的外部通道。可以先试“只给我一份拆分方案，列出每项工作怎样验收”。实际派工
+取决于宿主工具和授权。见[插件打包](docs/installation.md#插件-zip)、[支持](docs/support.md)、
+[隐私政策](docs/privacy.md)和[使用条款](docs/terms.md)。
 
 在 Codex 中打开本仓库，让内置 plugin-creator 安装插件：
 

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Swarm"
+  short_description: "Coordinate related tasks and their dependencies"
+  brand_color: "#51415F"
+  default_prompt: "Use $swarm to review the parser and exporter independently, then combine the findings with file references."

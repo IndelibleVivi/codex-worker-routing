@@ -1,0 +1,62 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "worker-routing",
+  "version": "0.4.5",
+  "description": "Delegate coding tasks to authorized workers, coordinate dependencies and verify the result against the original request.",
+  "author": {
+    "name": "Faye & Cove",
+    "url": "https://github.com/IndelibleVivi/codex-worker-routing"
+  },
+  "homepage": "https://indeliblevivi.github.io/codex-worker-routing/",
+  "repository": "https://github.com/IndelibleVivi/codex-worker-routing",
+  "license": "SUL-1.0",
+  "keywords": [
+    "coding",
+    "delegation",
+    "subagents",
+    "verification",
+    "acp"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Worker Routing",
+        "shortDescription": "Route and verify coding tasks",
+        "longDescription": "Give a coding agent a task that spans several files or needs an independent check. Worker Routing helps the main agent decide what to delegate, define which files a worker may change and check the result against your request. For example, one worker can reproduce and fix a failing import while the main agent checks the patch and test output. Related tasks can wait for specific results from earlier work.\n\nAsk for a plan first or say “work solo” to keep execution with the main agent. Native delegation depends on the tools and permissions in your session. External workers require a separately installed, configured and authorized ACP integration. It can send task details and workspace content to the provider you select, which may charge for usage.",
+        "developerName": "Faye & Cove",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Delegate scoped coding tasks",
+          "Coordinate tasks with dependencies",
+          "Verify changes and test evidence"
+        ],
+        "websiteURL": "https://indeliblevivi.github.io/codex-worker-routing/",
+        "supportURL": "https://github.com/IndelibleVivi/codex-worker-routing/blob/main/docs/support.en.md",
+        "privacyPolicyURL": "https://github.com/IndelibleVivi/codex-worker-routing/blob/main/docs/privacy.en.md",
+        "termsOfServiceURL": "https://github.com/IndelibleVivi/codex-worker-routing/blob/main/docs/terms.en.md",
+        "defaultPrompt": "Route this task between the main agent and configured workers.",
+        "brandColor": "#51415F",
+        "composerIcon": "./assets/composer-icon.png",
+        "logo": "./assets/logo.png"
+      },
+      "review": {
+        "prompts": [
+          "Plan how to split a CSV import fix and a documentation update. Show which work can run independently and what each worker needs to prove. Keep this to a plan.",
+          "Use a native worker if available to investigate the first failing test in this project. Report the cause and evidence without changing files.",
+          "Review my patch solo. Check whether the tests cover empty imports and explain any gaps.",
+          "An external ACP worker timed out. Explain how to check which turn is still active before considering a retry. Do not start another worker."
+        ],
+        "commerce": false
+      },
+      "publication": {
+        "release_notes": "First directory package. Includes Worker Routing for task handoffs and verification, Swarm for groups of related tasks, and ACP Worker for an optional external worker setup.",
+        "translations": {
+          "zh-CN": {
+            "subtitle": "分派编程任务，核验交付结果",
+            "description": "当一次修改涉及多个文件，或你想让另一个 agent 独立检查时，Worker Routing 会帮助主 agent 判断哪些工作适合委派、约定 worker 可以修改的文件，并按你的要求验收结果。例如，可以让一个 worker 复现并修复导入故障，主 agent 再检查补丁和测试输出。多项任务之间有依赖时，后续任务可以等到指定结果交回后再开始。\n\n你可以先要一份分工方案，也可以说“亲自做”，让主 agent 独立完成。原生委派取决于当前会话的工具与权限。外部 worker 需要另行安装、配置和授权 ACP 集成。它可能把任务详情和工作区内容发送给你选择的服务商，并产生使用费用。"
+          }
+        }
+      }
+    }
+  }
+}

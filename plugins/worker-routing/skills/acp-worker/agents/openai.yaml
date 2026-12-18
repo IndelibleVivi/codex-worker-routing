@@ -1,0 +1,5 @@
+interface:
+  display_name: "ACP Worker"
+  short_description: "Use a configured external coding agent"
+  brand_color: "#51415F"
+  default_prompt: "Use $acp-worker to check the status of my existing ACP task and explain whether it is safe to continue."

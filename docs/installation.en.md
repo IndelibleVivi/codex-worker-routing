@@ -13,8 +13,8 @@ Check who owns an existing directory with the same name before changing it;
 do not overwrite another plugin.
 
 After updating source, inspect the marketplace and source directory through the current
-host's `codex plugin marketplace list --json`. Update the plugin manifest version
-(`0.4.4` for this update), then reinstall through
+host's `codex plugin marketplace list --json`. Check the source plugin version
+(`0.4.5` for this update), then reinstall through
 `codex plugin add worker-routing@MARKETPLACE --json`. If the host provides bundled
 authoring helpers, they can verify the marketplace or update the cachebuster; do not
 assume an old helper path still exists. Never edit an installed cache in place. Check
@@ -25,6 +25,29 @@ an existing session does not reload its instructions automatically. Existing
 `routes.json` files and explicit `--route` remain usable. Once `routing.default` is configured, routine ACP channel changes
 only edit that private file; do not copy the current route name into SessionStart.
 See [ACP setup](acp-integration.en.md#defaults-and-fallbacks) for configuration and revocation.
+
+## Plugin ZIP
+
+From the repository root, build and read back the plugin with the Python 3 standard library.
+
+```sh
+python3 integrations/plugin/package_plugin.py
+```
+
+The command prints the SHA-256 of `.build/worker-routing-0.4.5-plugin.zip`. Its single
+`worker-routing/` folder contains three skills with their references and interface metadata,
+two manifests, two PNGs and the software license. Use this ZIP where a plugin archive is
+requested. GitHub source archives also contain tests, the website, ACP, Dispatch and the
+startup hook. External execution requires [separate ACP setup](acp-integration.en.md).
+Native delegation depends on host tools and permissions. Ask for a plan only to preview a split.
+
+Maintainers edit the version and listing in [plugin.json](../plugins/worker-routing/plugin.json),
+then run `python3 integrations/plugin/package_plugin.py --sync` to update the
+`.codex-plugin/plugin.json` used by older Codex clients. A normal build rejects a stale copy.
+Update the package inventory when adding references. Only artwork regeneration requires
+Node.js and a resolvable `sharp` module (0.35.5 for this export). Run
+`node integrations/plugin/render-icons.cjs` to render the two PNGs from the folded-ear
+cat vector, then rebuild. Directory submission, review and publication happen separately.
 
 ## Delivery and swarm upgrade
 

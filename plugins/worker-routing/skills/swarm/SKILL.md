@@ -11,6 +11,11 @@ workspace, account or cost authority. One configured route may serve multiple se
 but its shared state must actually support that arrangement. Workers remain peers and
 cannot recursively route or create a reviewer hierarchy.
 
+For a planning request, return the responsibilities, inputs, dependencies and
+checks without dispatching. When execution is requested but no worker channel
+is authorized and available, apply the same order to work you can do directly.
+Report any uncovered items and distinguish solo work from worker results.
+
 ## Decide the batch before launch
 
 State the finite outcome, criteria, candidate/input coverage, responsibility list,

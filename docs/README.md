@@ -10,6 +10,9 @@
 | 第一次成功派工 | [中文](first-delegated-task.md) | [English](first-delegated-task.en.md) |
 | 架构总览 | [中文](architecture.md) | [English](architecture.en.md) |
 | 安装、验证与恢复 | [中文](installation.md) | [English](installation.en.md) |
+| 插件支持与排查 | [中文](support.md) | [English](support.en.md) |
+| 隐私政策 | [中文](privacy.md) | [English](privacy.en.md) |
+| 使用条款 | [中文](terms.md) | [English](terms.en.md) |
 | 原生自定义模型 | [中文](native-model-picker.md) | [English](native-model-picker.en.md) |
 | 可选 ACP 接入 | [中文](acp-integration.md) | [English](acp-integration.en.md) |
 | Worker 交付与有限批次 | [中文](worker-delivery.md) | [English](worker-delivery.en.md) |

@@ -1,25 +1,40 @@
 {
   "name": "worker-routing",
-  "version": "0.4.4",
-  "description": "Instruction-only worker routing with autonomous delivery and optional finite ACP batches.",
+  "version": "0.4.5",
+  "description": "Delegate coding tasks to authorized workers, coordinate dependencies and verify the result against the original request.",
   "author": {
-    "name": "Faye"
+    "name": "Faye & Cove",
+    "url": "https://github.com/IndelibleVivi/codex-worker-routing"
   },
+  "homepage": "https://indeliblevivi.github.io/codex-worker-routing/",
+  "repository": "https://github.com/IndelibleVivi/codex-worker-routing",
+  "license": "SUL-1.0",
+  "keywords": [
+    "coding",
+    "delegation",
+    "subagents",
+    "verification",
+    "acp"
+  ],
   "skills": "./skills/",
   "interface": {
     "displayName": "Worker Routing",
-    "shortDescription": "Route bounded work to native or ACP workers.",
-    "longDescription": "Delegate complete responsibilities to an authorized native or ACP worker, keep ordinary self-check and repair inside that worker, collect evidence and expand finite independent batches when useful.",
-    "developerName": "Faye",
-    "category": "Productivity",
+    "shortDescription": "Route and verify coding tasks",
+    "longDescription": "Give a coding agent a task that spans several files or needs an independent check. Worker Routing helps the main agent decide what to delegate, define which files a worker may change and check the result against your request. For example, one worker can reproduce and fix a failing import while the main agent checks the patch and test output. Related tasks can wait for specific results from earlier work.\n\nAsk for a plan first or say “work solo” to keep execution with the main agent. Native delegation depends on the tools and permissions in your session. External workers require a separately installed, configured and authorized ACP integration. It can send task details and workspace content to the provider you select, which may charge for usage.",
+    "developerName": "Faye & Cove",
+    "category": "Developer Tools",
     "capabilities": [
-      "Instruction-only task routing",
-      "Optional external ACP worker routing",
-      "Optional finite batches and evidence delivery"
+      "Delegate scoped coding tasks",
+      "Coordinate tasks with dependencies",
+      "Verify changes and test evidence"
     ],
+    "websiteURL": "https://indeliblevivi.github.io/codex-worker-routing/",
+    "supportURL": "https://github.com/IndelibleVivi/codex-worker-routing/blob/main/docs/support.en.md",
+    "privacyPolicyURL": "https://github.com/IndelibleVivi/codex-worker-routing/blob/main/docs/privacy.en.md",
+    "termsOfServiceURL": "https://github.com/IndelibleVivi/codex-worker-routing/blob/main/docs/terms.en.md",
     "defaultPrompt": "Route this task between the main agent and configured workers.",
     "brandColor": "#51415F",
-    "composerIcon": "./assets/cat.svg",
-    "logo": "./assets/cat.svg"
+    "composerIcon": "./assets/composer-icon.png",
+    "logo": "./assets/logo.png"
   }
 }

@@ -7,6 +7,8 @@ This repository is the canonical source for the Worker Routing plugin and its op
 | Surface | Owns |
 | --- | --- |
 | `plugins/worker-routing/` | Delegation policy, roles, and the single authored worker contract (`skills/worker-routing/references/worker-contract.md`; keep runtime skill instructions canonical in English) |
+| `plugins/worker-routing/plugin.json` | Authored plugin identity, listing, review and publication metadata. `python3 integrations/plugin/package_plugin.py --sync` derives the older Codex manifest. Run without `--sync` to check parity and build the skills-only ZIP. |
+| `integrations/plugin/render-icons.cjs` | Derives the checked-in directory and composer PNGs from `brand.mjs`. Refresh them when the mark changes. |
 | `integrations/main-session/` | Native `SessionStart` context adapter |
 | `integrations/acpx/` | Optional ACP transport (`src/config.mjs`, `lock-recovery.mjs`, `delivery.mjs`, `batch.mjs`, `prepare.mjs`, `verify.mjs`), storage cleanup (`storage.mjs`), loopback Dispatch/Dashboard (`dispatch.mjs`, `dashboard.mjs`, `share.mjs`) |
 | `integrations/acpx/src/brand.mjs` | Canonical cat artwork. Run `npm run brand:sync` from `integrations/acpx/` to regenerate derived `plugins/worker-routing/assets/cat.svg` (preserve `.gitattributes` LF rule). Preserve folded-ear cat & sage/blush identity in `themes.mjs`/`mascots.mjs`. |

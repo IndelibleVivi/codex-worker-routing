@@ -184,8 +184,9 @@ node integrations/acpx/src/cli.mjs pending --config /absolute/private/routes.jso
 「复制图片说明」包含当前 Slogan、可选署名，以及与图片相同的冻结汇总、窗口和时区，不读取项目、任务标题或私有详情。
 导出窗口提供独立的产品线条标识与 Canon 猫 SVG；所选主题的陪伴动物只改变圆章。
 
-Plugin 内的 `assets/cat.svg` 是同一标识的分发副本；修改真源后在 `integrations/acpx/`
-运行 `npm run brand:sync` 更新，测试会检查两者一致。
+源码目录中的 `assets/cat.svg` 是同一标识的矢量副本。修改真源后在 `integrations/acpx/`
+运行 `npm run brand:sync` 更新，测试会检查两者一致。[插件 ZIP](installation.md#插件-zip)
+使用同源导出的圆章和猫脸 PNG。
 
 ## 隐私与运行方式
 
