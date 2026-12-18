@@ -121,9 +121,6 @@ Windows 是第三类受支持平台，但只声明已实现且可回归的能力
   值），因为启动子进程与 acpx 解析命令需要它们；这些变量来自环境而非 route 配置，不含凭据。
 - passEnv 的环境名在 Windows 上按大小写不敏感校验与保留，`home`、`userprofile`、`path`、
   `comspec`、`appdata` 等写法同样被拒绝，也不会覆盖 worker home 的 `USERPROFILE`。
-- `acpx@0.26.0` 通过 Windows PowerShell 查询子进程。执行一轮任务期间，CLI 仅在系统
-  PowerShell 路径和这条进程快照命令的完整参数都匹配时关闭查询的标准输入，让它收到 EOF。
-  升级 acpx 时需复核该命令。上游自行关闭管道后即可移除此兼容处理。
 - Windows 没有 POSIX mode 位，Node 报告的是 0666/0444 这类合成值。cwr-acp 在 Windows 上不读取
   也不验证 NTFS ACL，也不检查 stateDir/workerHome 是否位于用户 profile 之下；它仍然拒绝
   symlink/junction 与 hardlink，并保留“打开后再比较文件身份”的检查。因此操作者必须自行把私有
@@ -252,6 +249,8 @@ CLI 拿到两把锁后、建立 adapter 连接前尝试原子写入 `session_id`
 要求当前锁的 session 和 request 与两项 ID 一致，过期时拒绝写入。省略 `--request`
 会请求取消当前 session 的锁持有者，可能命中下一轮。批次还核对所启动子进程的 PID。
 新操作按 nonce 隔离取消邮箱，旧版在途操作仍使用原锁目录里的邮箱，直至这些操作结束。
+升级期间，0.4.4 的 worker 也接收 0.4.3 的 CLI 或 batch 写入旧邮箱的请求，只有
+nonce 与当前操作匹配时才会取消。需要按轮次取消时请使用 0.4.4 的控制命令。
 运行进程每 200ms 检查本地控制邮箱。在取消和清理完成前，保持同一 session 串行。
 它是本地控制实现，不要求主模型反复读取 worker 状态。回执中 `stopped:false` 明确表示
 只确认发出请求；要等执行命令返回终态与清理结果。Ctrl+C 和 SIGTERM 也请求合作取消。

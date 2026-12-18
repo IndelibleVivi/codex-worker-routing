@@ -170,6 +170,7 @@ export function paths(stateDir, id) {
   const dir = path.join(stateDir, 'bindings', id);
   return {
     dir, binding: path.join(dir, 'binding.json'), lock: path.join(dir, 'active.lock'),
+    legacyCancel: path.join(dir, 'active.lock', 'cancel.json'),
     receipts: path.join(dir, 'receipts'), activity: path.join(dir, 'activity'), lifecycle: path.join(dir, 'lifecycle'),
   };
 }
@@ -194,7 +195,7 @@ export async function loadBinding(stateDir, id) {
 export function cancelMailbox(sessionPaths, owner) {
   return owner.cancel_scope === 'operation'
     ? path.join(sessionPaths.dir, `cancel-${digest(owner.nonce)}.json`)
-    : path.join(sessionPaths.lock, 'cancel.json');
+    : sessionPaths.legacyCancel;
 }
 
 export async function requestCancel(config, binding, { requestId, pid } = {}) {

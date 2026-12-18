@@ -3,7 +3,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { Fault, atomicJSON, privateDir, paths, lock, loadBinding, readJSON, digest, sessionId, requestCancel, cancelMailbox } from './state.mjs';
@@ -278,21 +277,6 @@ function assertAdmission(config, selection, opt) {
     route: selection.route, cwd: selection.cwd, permissions: selection.permissions });
   if (opt['expected-admission'] !== actual) throw new Fault('ADMISSION_CHANGED', 'Selected configuration changed after batch admission; no adapter launch.');
 }
-// acpx 0.26.0 uses execFile for its input-free Windows process snapshot.
-// Windows PowerShell 5.1 can wait for EOF on that pipe during session setup.
-// Match the exact argv after the executable (digest of the four switches and
-// windowsProcessQuery(undefined)). Retire this when acpx closes the pipe itself.
-const WINDOWS_SNAPSHOT_ARGV = 'fad70bf91b469f042bceaab01d5e776d14886aac5714fdf185fa48b546a7250c';
-function finishSnapshotInput({ process: child }) {
-  child.once('spawn', () => {
-    if (!process.env.SystemRoot) return;
-    const shell = path.win32.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    if (child.spawnfile === shell && digest(child.spawnargs.slice(1)) === WINDOWS_SNAPSHOT_ARGV) {
-      child.stdin?.end();
-    }
-  });
-}
-
 export async function loadAcpx() {
   try {
     const require = createRequire(import.meta.url);
@@ -784,7 +768,9 @@ export async function main(args, deps = {}) {
   let runtimeStarted = false;
   const lifecycleJournal = createLifecycleJournal({ config, owner });
   const controller = new AbortController();
-  const mailbox = cancelMailbox(p, owner);
+  // A 0.4.3 CLI or batch parent may still be running during an upgrade.
+  // Keep the lock-directory reader until those controllers are retired.
+  const mailboxes = [cancelMailbox(p, owner), p.legacyCancel];
   const interrupt = () => controller.abort(new Fault('CANCEL_REQUESTED','Cancellation requested.'));
   process.on('SIGINT',interrupt); process.on('SIGTERM',interrupt);
   // A bounded local control-mailbox check, not model polling/status inference.
@@ -792,10 +778,15 @@ export async function main(args, deps = {}) {
   timer = setInterval(async () => {
     if (checking) return; checking = true;
     try {
-      const request = await readJSON(mailbox,{privateFile:true,maxBytes:4096});
-      if (request.nonce === owner.nonce) interrupt();
-    } catch (e) { if (e.code !== 'ENOENT') interrupt(); }
-    finally { checking = false; }
+      for (const mailbox of mailboxes) {
+        try {
+          const request = await readJSON(mailbox, { privateFile: true, maxBytes: 4096 });
+          if (request?.nonce === owner.nonce) return interrupt();
+        } catch (error) {
+          if (error.code !== 'ENOENT' && mailbox !== p.legacyCancel) return interrupt();
+        }
+      }
+    } finally { checking = false; }
   },200);
   try {
   if (!newBinding && legacyScratch) {
@@ -869,13 +860,11 @@ export async function main(args, deps = {}) {
     }
     runtimeStarted = true;
     (deps.progress ?? (s => process.stderr.write(s)))(`[acp] session ${binding.id}; route ${routeNote}; ${selection.permissions} permissions\n`);
-    if (process.platform === 'win32') subscribe('child_process', finishSnapshotInput);
     receipt = await executeTurn({config,selection,binding,text:order,isNew:opt.command==='run',acpx,signal:controller.signal,requestId,deliver:Boolean(opt.deliver),
       lifecycleJournal,processEvidence});
     safeRelease = receipt.cleanup === 'confirmed';
 
   } finally {
-    if (process.platform === 'win32' && runtimeStarted) unsubscribe('child_process', finishSnapshotInput);
     clearInterval(timer);
     process.off('SIGINT',interrupt); process.off('SIGTERM',interrupt);
     await lifecycleJournal.close().catch(() => { safeRelease = false; });
@@ -884,11 +873,13 @@ export async function main(args, deps = {}) {
     // are safely releasable and are not retained for reconciliation.
     if (!runtimeStarted) safeRelease = true;
     if (safeRelease) {
-      try {
-        const cancellation = await readJSON(mailbox,{privateFile:true,maxBytes:4096});
-        if (cancellation.nonce !== owner.nonce) throw new Fault('LOCK_CHANGED','Unexpected cancellation token.');
-        await fs.unlink(mailbox);
-      } catch(e) { if(e.code!=='ENOENT') throw e; }
+      for (const mailbox of mailboxes) {
+        try {
+          const cancellation = await readJSON(mailbox, { privateFile: true, maxBytes: 4096 });
+          if (cancellation?.nonce !== owner.nonce) throw new Fault('LOCK_CHANGED','Unexpected cancellation token.');
+          await fs.unlink(mailbox);
+        } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      }
       await unlockSession(); await unlockWorkspace();
     }
     // Unconfirmed cleanup/crashes retain locks. A second writer may not start.

@@ -156,10 +156,6 @@ reading config, then relies only on what Node actually exposes.
   `.bat`; `.ps1`, `.sh` and extensionless scripts are rejected. `.cmd`/`.bat` are
   launched via acpx's own `%COMSPEC%` shim policy; cwr-acp introduces no `shell:true`
   fallback and does not accept a string-form command.
-- `acpx@0.26.0` queries child processes through Windows PowerShell. During a turn the
-  CLI sends EOF only when both the system PowerShell path and the complete argument
-  list match that process snapshot query. Recheck the query on upgrade and remove
-  this compatibility step once acpx closes the pipe itself.
 - Only local volumes are supported: `stateDir`, `workerHome`, `workspaces`, the selected
   `cwd`, resolved `argv[0]` and the config file path are first rejected lexically for UNC
   (`\\server\share`), device paths (`\\?\`, `\\.\`) and network-share forms, and the same
@@ -342,7 +338,10 @@ Before cancelling, match `session_id` and `active_request.request_id` in `status
 rejected. Omitting `--request` targets the current session owner and can affect a later
 turn. The batch runner also verifies the child PID. New operations have separate
 mailboxes keyed by nonce. Older operations keep their lock-directory mailbox until
-they finish. Serialize the session through cancellation and cleanup.
+they finish. During an upgrade, a 0.4.4 worker also accepts a signal from a 0.4.3
+CLI or batch parent in that older mailbox when its nonce matches the current operation.
+Use the 0.4.4 CLI for request-specific cancellation. Serialize the session through
+cancellation and cleanup.
 The running process checks the local control mailbox every 200ms. It is a local control
 implementation and does not require the main model to repeatedly read worker state. A
 `stopped:false` in the receipt explicitly means only that the request is confirmed sent;
